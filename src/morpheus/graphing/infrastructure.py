@@ -135,6 +135,7 @@ perfometer_morpheus_vm_storage = Perfometer(name='morpheus_vm_storage', focus_ra
 for _name, _title, _notation, _color in (
     ('morpheus_snapshot_count', 'VM snapshots', DecimalNotation(''), Color.BLUE),
     ('morpheus_snapshot_oldest_age', 'Oldest known snapshot age', TimeNotation(), Color.ORANGE),
+    ('morpheus_snapshot_latest_age', 'Latest known snapshot age', TimeNotation(), Color.BLUE),
     ('morpheus_snapshot_size_bytes', 'API-reported snapshot size', IECNotation('B'), Color.BLUE),
     ('morpheus_volume_capacity_bytes', 'API volume capacity', IECNotation('B'), Color.BLUE),
     ('morpheus_volume_used_bytes', 'API volume usedStorage (not guest filesystem)', IECNotation('B'), Color.ORANGE),
@@ -149,7 +150,7 @@ for _name, _title, _notation, _color in (
     globals()['metric_' + _name] = Metric(name=_name, title=Title(_title), unit=Unit(_notation), color=_color)
 
 graph_morpheus_snapshots = Graph(name='morpheus_snapshots', title=Title('VM snapshots'), compound_lines=['morpheus_snapshot_count'])
-graph_morpheus_snapshot_age = Graph(name='morpheus_snapshot_age', title=Title('Oldest known snapshot age'), compound_lines=['morpheus_snapshot_oldest_age'], simple_lines=[WarningOf('morpheus_snapshot_oldest_age'), CriticalOf('morpheus_snapshot_oldest_age')])
+graph_morpheus_snapshot_age = Graph(name='morpheus_snapshot_age', title=Title('Snapshot age'), compound_lines=['morpheus_snapshot_oldest_age'], simple_lines=['morpheus_snapshot_latest_age', WarningOf('morpheus_snapshot_oldest_age'), CriticalOf('morpheus_snapshot_oldest_age')], optional=['morpheus_snapshot_latest_age'])
 graph_morpheus_snapshot_size = Graph(name='morpheus_snapshot_size', title=Title('API-reported snapshot size'), compound_lines=['morpheus_snapshot_size_bytes'])
 graph_morpheus_volume = Graph(name='morpheus_volume', title=Title('API volume inventory (not guest filesystem usage)'), compound_lines=['morpheus_volume_used_bytes'], simple_lines=['morpheus_volume_capacity_bytes'], optional=['morpheus_volume_used_bytes'])
 graph_morpheus_license_expiration = Graph(name='morpheus_license_expiration', title=Title('Days until earliest installed license expiration'), compound_lines=['morpheus_license_days_remaining'])

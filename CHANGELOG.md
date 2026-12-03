@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0-b7 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Snapshot age now uses the built-in Checkmk rule *Virtual machine snapshots* (`vm_snapshots`), the same rule as the VMware snapshot check, with age levels in days/hours/minutes for the oldest and the latest snapshot. Output and graph show both ages. Without a rule, the oldest snapshot keeps the previous defaults of 7 / 30 days; the latest snapshot has no levels by default.
+- The fork rule *Morpheus VM snapshot age* (`morpheus_snapshots`) is removed. Existing rules of that type no longer take effect and must be recreated as *Virtual machine snapshots* rules (note: those rules also apply to VMware hosts matching their conditions).
+
 ## 1.3.0-b6 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
 
 - VM statistics: detail lookups for powered-on VMs with missing CPU, memory or storage samples now run in parallel (4 workers, token handling serialized) and are no longer capped at ten VMs per run. They use the remaining collection budget minus a 5 s reserve; VMs not reached are reported as "lookup skipped (collection budget)". A rotation file in the agent cache orders candidates by their last attempt, so large installations get complete coverage over consecutive runs.

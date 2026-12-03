@@ -43,6 +43,20 @@ class ExtendedTests(unittest.TestCase):
         vm['snapshots']['data'][0]['snapshotCreated'] = date(-31)
         self.assertIn(State.CRIT, states(list(extended.check_snapshots({}, vm))))
 
+    def test_snapshot_uses_vmware_vm_snapshots_parameters(self):
+        self.assertEqual(extended.check_plugin_morpheus_vm_snapshots.check_ruleset_name, 'vm_snapshots')
+        vm = {'snapshots': {'success': True, 'data': [{'id': 1, 'status': 'available', 'snapshotCreated': date(-10)}, {'id': 2, 'status': 'available', 'snapshotCreated': date(-2)}]}}
+        # Rule with latest-age levels only: oldest keeps default 7/30 days, latest gets the rule levels
+        rows = list(extended.check_snapshots({'age': (86400, 3*86400)}, vm))
+        by_metric = {r.args[0]: r for r in rows if r.args}
+        self.assertEqual(by_metric['morpheus_snapshot_latest_age'].levels, (86400, 3*86400))
+        self.assertEqual(by_metric['morpheus_snapshot_oldest_age'].levels, (7*86400, 30*86400))
+        self.assertEqual(states(rows).count(State.WARN), 2)
+        # Explicit oldest levels from the VMware rule override the default
+        rows = list(extended.check_snapshots({'age_oldest': (20*86400, 40*86400)}, vm))
+        self.assertNotIn(State.WARN, states(rows))
+        self.assertIsNone({r.args[0]: r for r in rows if r.args}['morpheus_snapshot_latest_age'].levels)
+
     def test_snapshot_failure_and_invalid_date_are_not_healthy(self):
         vm = {'snapshots': {'success': True, 'data': [{'id': 1, 'status': 'failed', 'dateCreated': date(-1)}]}}
         self.assertIn(State.CRIT, states(list(extended.check_snapshots({}, vm))))

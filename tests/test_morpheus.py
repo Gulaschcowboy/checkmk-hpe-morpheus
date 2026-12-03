@@ -48,6 +48,19 @@ api_stub.State = State
 for attr in ('AgentSection', 'CheckPlugin', 'Service', 'Result', 'Metric'):
     setattr(api_stub, attr, type(attr, (Record,), {}))
 sys.modules['cmk.agent_based.v2'] = api_stub
+
+
+def _check_levels(value, *, levels_upper=None, metric_name=None, label=None, render_func=str, boundaries=None, notice_only=False):
+    warn, crit = levels_upper[1] if levels_upper else (None, None)
+    state = State.CRIT if crit is not None and value >= crit else State.WARN if warn is not None and value >= warn else State.OK
+    text = f'{label}: {render_func(value)}'
+    yield api_stub.Result(state=state, **({'notice': text} if notice_only else {'summary': text}))
+    if metric_name:
+        yield api_stub.Metric(metric_name, value, levels=levels_upper[1] if levels_upper else None, boundaries=boundaries)
+
+
+api_stub.check_levels = _check_levels
+api_stub.render = types.SimpleNamespace(timespan=lambda seconds: f'{seconds:.0f} s')
 checks = load('checks', ROOT / 'src/morpheus/agent_based/morpheus.py')
 
 FIXTURE = json.loads((ROOT / 'tests/sample_normalized.json').read_text())

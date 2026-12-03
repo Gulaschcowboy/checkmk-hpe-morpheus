@@ -4,7 +4,7 @@
 import json
 import math
 from datetime import datetime, timezone
-from cmk.agent_based.v2 import AgentSection, CheckPlugin, Service, Result, State, Metric
+from cmk.agent_based.v2 import AgentSection, CheckPlugin, Service, Result, State, Metric, check_levels, render
 from cmk_addons.plugins.morpheus.lib.status import (
     host_blocked, operational_state, power_state, status_key, status_text,
 )
@@ -132,6 +132,11 @@ def check_collection(section):
     yield Result(state=State.CRIT if errors else State.OK, summary='Enabled: ' + enabled + ('; ' + '; '.join(errors) if errors else '; collection succeeded'))
 
 
+# Parameters of the built-in rule "Virtual machine snapshots" (vm_snapshots), shared with VMware.
+# Without a rule, the oldest snapshot keeps the previous fork defaults of 7 / 30 days.
+SNAPSHOT_DEFAULTS = {'age_oldest': (7 * 86400, 30 * 86400)}
+
+
 def discover_snapshots(section):
     if 'snapshots' in section: yield Service()
 
@@ -161,12 +166,15 @@ def check_snapshots(params, section):
         else:
             ages.append(max(0, age))
     if ages:
-        oldest = max(ages)
-        warn, crit = params.get('age_warn', 7*86400), params.get('age_crit', 30*86400)
-        yield Result(state=State.CRIT if oldest >= crit else State.WARN if oldest >= warn else State.OK,
-            summary=f'Oldest known snapshot: {oldest/86400:.2f} days')
-        yield Metric('morpheus_snapshot_oldest_age', oldest, levels=(warn, crit))
-        has_failure = has_failure or oldest >= crit
+        # Same parameter model and rendering as the VMware rule "Virtual machine snapshots" (vm_snapshots)
+        params = {**SNAPSHOT_DEFAULTS, **params}
+        for value, key, label, metric_name in ((min(ages), 'age', 'Age of latest', 'morpheus_snapshot_latest_age'),
+                                               (max(ages), 'age_oldest', 'Age of oldest', 'morpheus_snapshot_oldest_age')):
+            levels = params.get(key)
+            yield from check_levels(value, levels_upper=('fixed', tuple(levels)) if levels else None,
+                metric_name=metric_name, label=label, render_func=render.timespan, boundaries=(0, None),
+                notice_only=key == 'age')
+            has_failure = has_failure or bool(levels and value >= levels[1])
     for name in invalid_dates:
         yield Result(state=State.WARN if has_failure else State.UNKNOWN, summary='Missing/invalid/future creation time: ' + name)
     sizes = [s.get('maxStorage') for s in items]
@@ -343,7 +351,7 @@ check_plugin_morpheus_vm_power = CheckPlugin(
 )
 check_plugin_morpheus_inventory_snapshots = CheckPlugin(name='morpheus_inventory_snapshots', sections=INVENTORY, service_name='Morpheus Snapshot Overview', discovery_function=discover_inventory_snapshots, check_function=check_inventory_snapshots)
 check_plugin_morpheus_extended_collection = CheckPlugin(name='morpheus_extended_collection', sections=EXT, service_name='Morpheus Extended API collection', discovery_function=discover_collection, check_function=check_collection)
-check_plugin_morpheus_vm_snapshots = CheckPlugin(name='morpheus_vm_snapshots', sections=VM, service_name='Morpheus VM Snapshots', discovery_function=discover_snapshots, check_function=check_snapshots, check_ruleset_name='morpheus_snapshots', check_default_parameters={'age_warn': 604800, 'age_crit': 2592000})
+check_plugin_morpheus_vm_snapshots = CheckPlugin(name='morpheus_vm_snapshots', sections=VM, service_name='Morpheus VM Snapshots', discovery_function=discover_snapshots, check_function=check_snapshots, check_ruleset_name='vm_snapshots', check_default_parameters=SNAPSHOT_DEFAULTS)
 check_plugin_morpheus_vm_volume = CheckPlugin(name='morpheus_vm_volume', sections=VM, service_name='Morpheus VM Volume %s', discovery_function=discover_volumes, check_function=check_volume)
 check_plugin_morpheus_license = CheckPlugin(name='morpheus_license', sections=EXT, service_name='Morpheus License expiration', discovery_function=discover_license, check_function=check_license, check_ruleset_name='morpheus_license', check_default_parameters={'warn_days': 30, 'crit_days': 7})
 check_plugin_morpheus_license_limit = CheckPlugin(name='morpheus_license_limit', sections=EXT, service_name='Morpheus License capacity %s', discovery_function=discover_license_limits, check_function=check_license_limit)

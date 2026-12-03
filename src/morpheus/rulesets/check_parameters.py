@@ -106,13 +106,6 @@ def hardware_form():
 rule_spec_morpheus_hardware = CheckParameters(name='morpheus_hardware', title=Title('Morpheus hardware data freshness'), topic=Topic.CLOUD, parameter_form=hardware_form, condition=HostAndItemCondition(item_title=Title('Hypervisor / sensor')))
 
 
-def snapshot_form():
-    return Dictionary(elements={
-        'age_warn': DictElement(parameter_form=Integer(title=Title('Warning oldest snapshot age in seconds'), prefill=DefaultValue(604800), custom_validate=(validators.NumberInRange(min_value=1),))),
-        'age_crit': DictElement(parameter_form=Integer(title=Title('Critical oldest snapshot age in seconds'), prefill=DefaultValue(2592000), custom_validate=(validators.NumberInRange(min_value=1),))),
-    }, help_text=Help('Defaults: warning 7 days, critical 30 days. Applies to all API-visible snapshots, including backup-related snapshots. A missing size is not treated as zero.'))
-
-
 def license_form():
     return Dictionary(elements={
         'warn_days': DictElement(parameter_form=Integer(title=Title('Warning days remaining'), prefill=DefaultValue(30), custom_validate=(validators.NumberInRange(min_value=0),))),
@@ -120,5 +113,4 @@ def license_form():
     }, help_text=Help('Alarm when remaining days fall below the configured value. Set warning above critical. Reports the earliest installed-license expiration.'))
 
 
-rule_spec_morpheus_snapshots = CheckParameters(name='morpheus_snapshots', title=Title('Morpheus VM snapshot age'), topic=Topic.CLOUD, parameter_form=snapshot_form, condition=HostCondition())
 rule_spec_morpheus_license = CheckParameters(name='morpheus_license', title=Title('Morpheus license expiration'), topic=Topic.CLOUD, parameter_form=license_form, condition=HostCondition())
