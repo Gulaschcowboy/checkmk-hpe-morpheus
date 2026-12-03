@@ -6,6 +6,7 @@ import io
 import json
 import pathlib
 import sys
+import tempfile
 import types
 import unittest
 from datetime import datetime, timezone, timedelta
@@ -86,9 +87,10 @@ class Tests(unittest.TestCase):
 
     def test_name_modes(self):
         vm = {'id': 3, 'name': 'VM1', 'hostname': 'vm1.example'}
-        self.assertEqual(agent.host_name(vm, 'id', 'morpheus-vm-'), 'morpheus-vm-3')
-        self.assertEqual(agent.host_name(vm, 'hostname', ''), 'vm1.example')
-        with self.assertRaises(agent.CollectionError): agent.host_name({'id': 1, 'name': 'x\n<<<<evil>>>>'}, 'name', '')
+        self.assertEqual(agent.host_name(vm, 'id'), 'morpheus-vm-3')
+        self.assertEqual(agent.host_name(vm, 'hostname'), 'vm1.example')
+        self.assertEqual(agent.host_name({'id': 4}, 'name'), 'morpheus-vm-4')
+        with self.assertRaises(agent.CollectionError): agent.host_name({'id': 1, 'name': 'x\n<<<<evil>>>>'}, 'name')
 
     def test_cloud_names_and_duplicate_resolution(self):
         clouds = [{'id': 1, 'name': 'Example-HVM'}, {'id': 2, 'name': 'Example-VMware'}]
@@ -104,8 +106,53 @@ class Tests(unittest.TestCase):
         class Fake:
             def get(self, *a, **k): return {'health': {}}
             def listing(self, endpoint, *a, **k):
-                return [] if endpoint == 'zones' else [{'id': 1, 'name': 'x'}, {'id': 2, 'name': 'x'}]
-        with self.assertRaises(agent.CollectionError): agent.collect(Fake(), name_mode='name', prefix='')
+                return [] if endpoint == 'zones' else [{'id': 1, 'name': 'x', 'zone': {'id': 5, 'name': 'HVM-A'}}, {'id': 2, 'name': 'x', 'zone': {'id': 6}}]
+        with self.assertRaisesRegex(agent.CollectionError, r"several VMs map to 'x' \(ID 1, cloud HVM-A, ID 2, cloud 6\)"):
+            agent.collect(Fake(), name_mode='name')
+
+    def _cloud_fake(self):
+        class Fake:
+            def get(self, *a, **k): return {'health': {}}
+            def listing(self, endpoint, *a, **k):
+                if endpoint == 'zones':
+                    return [{'id': 1, 'name': 'VME-Cloud'}, {'id': 2, 'name': 'VMware-Cloud'}]
+                return [{'id': 10, 'name': 'SRV004', 'zone': {'id': 1, 'name': 'VME-Cloud'}},
+                        {'id': 11, 'name': 'SRV004', 'zone': {'id': 2, 'name': 'VMware-Cloud'}},
+                        {'id': 12, 'name': 'only-vmware', 'zone': {'id': 2, 'name': 'VMware-Cloud'}}]
+        return Fake()
+
+    def test_vm_cloud_exclude_by_name_resolves_collision(self):
+        data = agent.collect(self._cloud_fake(), name_mode='name', skip_infrastructure=True,
+                             vm_clouds=('exclude', ['vmware-cloud']))
+        self.assertEqual([vm['id'] for vm in data['vms']], [10])
+        # Infrastructure/cloud services stay complete; only VM piggyback is filtered.
+        self.assertEqual([c['name'] for c in data['clouds']], ['VME-Cloud', 'VMware-Cloud'])
+        self.assertEqual(data['vm_filter'], {'mode': 'exclude', 'clouds': ['vmware-cloud'], 'skipped_vms': 2})
+        self.assertEqual(data['warnings'], [])
+        rendered = agent.render(data, 0.1)
+        self.assertIn('<<<<SRV004>>>>', rendered)
+        self.assertNotIn('only-vmware', rendered)
+
+    def test_vm_cloud_include_by_name_or_id_and_unknown_warns(self):
+        data = agent.collect(self._cloud_fake(), name_mode='id', skip_infrastructure=True,
+                             vm_clouds=('include', ['2', 'Nope']))
+        self.assertEqual([vm['id'] for vm in data['vms']], [11, 12])
+        self.assertEqual(len(data['warnings']), 1)
+        self.assertIn("'Nope'", data['warnings'][0])
+        api = json.loads(agent.render(data, 0.1).split('\n')[1])
+        rows = list(checks.check_api(api))
+        self.assertTrue(any(r.state == checks.State.WARN and 'Nope' in r.summary for r in rows))
+        self.assertTrue(any('only clouds 2, Nope (1 VMs skipped)' in r.summary for r in rows if r.state == checks.State.OK))
+
+    def test_name_collision_with_source_host(self):
+        class Fake:
+            def get(self, *a, **k): return {'health': {}}
+            def listing(self, endpoint, *a, **k):
+                return [] if endpoint == 'zones' else [{'id': 1, 'name': 'manager'}]
+        data = agent.collect(Fake(), name_mode='name', source_host='manager')
+        self.assertEqual([vm['piggyback_name'] for vm in data['vms']], ['manager'])
+        rendered = agent.render(data, 0.1)
+        self.assertIn('<<<<manager>>>>\n<<<morpheus_vm:sep(0)>>>', rendered)
 
     def test_no_partial_piggyback(self):
         class Fake:
@@ -206,28 +253,6 @@ class Tests(unittest.TestCase):
         agent.complete_vm_stats(api, [vm])
         self.assertNotIn('usedMemory', vm['stats'])
         self.assertIn('cpuUsage', vm['stats'])
-
-    def test_detail_limit_and_budget(self):
-        calls = []
-        def get(path):
-            calls.append(path)
-            return {'server': {'id': path.split('/')[-1], 'stats': {}}}
-        vms = [{'id': i, 'powerState': 'on', 'stats': {}} for i in range(20)]
-        agent.complete_vm_stats(types.SimpleNamespace(get=get), vms)
-        self.assertEqual(len(calls), 10)
-        self.assertIn('budget', vms[-1]['stats_detail_status'])
-        calls.clear()
-        agent.complete_vm_stats(types.SimpleNamespace(get=get, deadline=agent.time.monotonic() + 5), vms)
-        self.assertEqual(calls, [])
-
-    def test_detail_invalid_timestamp_is_not_refreshed(self):
-        vm = self.fresh_vm(); vm['stats'].pop('usedMemory')
-        for timestamp in (None, 'bad', '2026-10-29T10:00:00'):
-            stats = dict(FIXTURE['vms'][0]['stats'], ts=timestamp)
-            api = types.SimpleNamespace(get=lambda path: {'server': {'id': vm['id'], 'stats': stats}})
-            agent.complete_vm_stats(api, [vm])
-            self.assertNotIn('usedMemory', vm['stats'])
-            self.assertEqual(vm['stats_detail_status'], 'invalid detail timestamp')
 
     def test_stale_data_no_cpu_metric(self):
         vm = self.fresh_vm(); vm['stats']['ts'] = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()

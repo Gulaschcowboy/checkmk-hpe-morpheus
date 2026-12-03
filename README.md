@@ -1,8 +1,8 @@
 # HPE Morpheus Monitoring for Checkmk
 
-Read-only HPE Morpheus REST API monitoring, with infrastructure services on an API source host and VM services delivered through Checkmk piggyback.
+HPE Morpheus REST API monitoring, with infrastructure services on an API source host and VM services delivered through Checkmk piggyback. Monitoring requests are read-only; optional OAuth renewal uses the authentication endpoint.
 
-**Version:** 1.2.0 (revision 2026-11-20)  
+**Version:** 1.3.0 (build 2026-11-30)  
 **Maintainer:** Pawel Wladzinski <pawel.wladzinski@vayana.pl>  
 **License:** GPL-2.0-only  
 **Source and issues:** https://github.com/pwladzinski/checkmk-morpheus
@@ -17,7 +17,7 @@ Read-only HPE Morpheus REST API monitoring, with infrastructure services on an A
 | Morpheus | API 9.1; deployment evidence from 9.1.0.1 with HVM |
 | Other providers | Field availability and units depend on the provider; VMware inventory has sample-data coverage |
 
-Release 1.2.0 provides consistent operational states: maintenance and incomplete operational status fields produce WARN; optional secondary statuses on a confirmed healthy local directory pool are informational. Explicit failures remain CRIT. License use at the exact entitlement is OK. Invalid measurements and unavailable API datasets remain UNKNOWN. See [status policy](docs/STATUS_POLICY.md), [validation](docs/VALIDATION_1.2.0.md) and the [upgrade guide](docs/UPGRADE_1.2.0.md).
+Release 1.3.0 adds optional automatic OAuth renewal and a **Morpheus Authentication** service. Existing static-token rules continue to work. Credentials rotate locally on the polling site; no OAuth-client administration permission or license feature is required by this implementation. See [authentication](docs/AUTHENTICATION.md), [validation](docs/VALIDATION_1.3.0.md) and the [upgrade guide](docs/UPGRADE_1.3.0.md). Operational states, license limits, service identities and resource thresholds retain the 1.2.0 policy described in [status policy](docs/STATUS_POLICY.md).
 
 This is an independent community integration maintained by the author. It is not an official HPE or Checkmk product.
 
@@ -32,12 +32,13 @@ This is an independent community integration maintained by the author. It is not
 - VM state, expected power, guest-agent status, CPU, RAM, API storage and conditional read/write disk IOPS through piggyback.
 - Optional snapshot count/age/size, scoped snapshot overview, API volumes, health alarms, license expiration/capacity and virtual-switch/uplink configuration.
 - Named metrics, units, primary utilization/capacity graphs and Perf-O-Meters; data age stays auxiliary.
+- Optional automatic OAuth renewal, persistent rotated credentials and an authentication health service.
 
 Infrastructure service names use object names. Duplicate names are qualified by cloud and IDs as necessary; IDs also remain in service details. Release 1.2.0 preserves existing service, host, metric and rule names. Upgrading from before 1.0.3 requires rediscovery because that older release changed infrastructure naming.
 
 ## Requirements and API scope
 
-The collecting Checkmk site must reach Morpheus over HTTPS. Use a dedicated API token with read access to the selected objects. Exact role permissions and visible objects depend on the Morpheus account, tenant and provider. The collector performs GET requests only.
+The collecting Checkmk site must reach Morpheus over HTTPS. Use a dedicated API account with read access to the selected objects. Exact role permissions and visible objects depend on the Morpheus account, tenant and provider. Resource collection uses GET requests. Optional token renewal makes POST requests to `/oauth/token`; it does not modify VMs, infrastructure or appliance configuration.
 
 | Endpoint | Use |
 | --- | --- |
@@ -54,28 +55,28 @@ The collecting Checkmk site must reach Morpheus over HTTPS. Use a dedicated API 
 | `/api/license` | Optional appliance/account-wide license information |
 | `/api/virtual-switches?clusterId={id}` | Optional virtual-switch inventory |
 | `/api/virtual-switches/{id}/uplinks` | Optional per-host uplink configuration |
+| `/oauth/token` (POST) | Optional renewal using the configured refresh token; `/api/clients` is not used |
 
 Volumes are selected from the server inventory. No guest filesystem endpoint is inferred. See [API coverage](docs/API_COVERAGE.md) for remaining gaps.
 
 ## Install or upgrade
 
-Download `morpheus-1.2.0.mkp` from the release assets or Checkmk Exchange. Put it in the Checkmk site user's home, then run as that site user in a fresh login shell:
+Download `morpheus-1.3.0.mkp` from the project package directory, release assets or Checkmk Exchange when published. Put it in the Checkmk site user's home, then run as that site user in a fresh login shell:
 
 ```bash
-mkp inspect ~/morpheus-1.2.0.mkp
-mkp add ~/morpheus-1.2.0.mkp
-mkp enable morpheus 1.2.0
+mkp inspect ~/morpheus-1.3.0.mkp
+mkp add ~/morpheus-1.3.0.mkp
+mkp enable morpheus 1.3.0
 mkp list
 cmk-validate-plugins
-cmk -U
-omd restart
+cmk -O
 ```
 
-The restart briefly interrupts monitoring and the web interface and reloads persistent processes. Alternatively, upload and enable the MKP through **Setup > Maintenance > Extension packages**, then activate changes and reload the site processes as needed.
+The final command regenerates and reloads a CMC core configuration. For centrally managed distributed monitoring, use **Activate changes** on the central site instead of a separate local configuration activation. With the Nagios core, use its supported activation procedure. Alternatively, upload and enable the MKP through **Setup > Maintenance > Extension packages**, then activate changes.
 
 For distributed monitoring, install the same package version on the central site that provides configuration/graphs and the remote sites that collect or check Morpheus data. If **Replicate extensions** is disabled, install it on each relevant site manually. A central 2.4 site and remote 2.5 site can load this same MKP; Checkmk's own distributed-version compatibility rules still apply.
 
-Follow [UPGRADE_1.2.0.md](docs/UPGRADE_1.2.0.md) for verification and rollback, including replacement of an earlier 1.2.0 archive. The collector reports build revision `2026-11-20` in Morpheus API Details.
+Follow [UPGRADE_1.3.0.md](docs/UPGRADE_1.3.0.md) for configuration, verification and rollback. The collector reports build revision `2026-11-30` in Morpheus API Details.
 
 ## Configure the API source host
 
@@ -86,14 +87,19 @@ Follow [UPGRADE_1.2.0.md](docs/UPGRADE_1.2.0.md) for verification and rollback, 
 5. Enter the appliance base URL, for example `https://morpheus.example.com` without `/api`, and select the stored token.
 6. Leave TLS verification enabled and trust the appropriate CA. The explicit verification-disable option is available for untrusted certificates.
 7. Optionally restrict infrastructure and VMs to a cloud ID. Without the filter, collection includes all API-visible clouds.
+   To limit only the VM piggyback data (e.g. to skip the old cloud during a migration where the same VM names exist in two clouds), use *Clouds for VM piggyback data* with cloud names as shown in Morpheus; infrastructure of all clouds stays monitored.
 8. Initially leave individual hardware sensors disabled; enabling them can create hundreds of services.
 9. Enable any optional collections required, discover services, accept them and activate changes.
 
-Connection fields have no customer-specific defaults. The MKP contains no installation URL, token, site name, host prefix or Dynamic host management connection.
+To enable rolling authentication, store both values of a **matching access/refresh token pair** in Password store. Select the access token in **API bearer token**, enable **Automatically renew API tokens (OAuth refresh token)** and select the refresh token inside that option. Keep the client ID consistent with the API key, normally `morph-api`. See [AUTHENTICATION.md](docs/AUTHENTICATION.md), including the one-pair-per-polling-site requirement.
+
+Connection fields have no customer-specific defaults. The MKP contains no customer-specific URL, token, site name or Dynamic host management connection.
 
 ## Configure VM hosts
 
-The default piggyback identity is `morpheus-vm-<server-id>`. The integration rule can instead use the VM name or guest hostname with an optional prefix. Names must be unique and match the Checkmk destination hosts exactly.
+The default piggyback identity is `morpheus-vm-<server-id>`. The integration rule can instead use the VM name or guest hostname unchanged. Names must be unique and match the Checkmk destination hosts exactly.
+
+To rename piggybacked hosts (add/strip a prefix or domain, change case, map single names), create the Checkmk rule **Hostname translation for piggybacked hosts** for the API source host. For example, the regular expression `(.*)` with replacement `vm-\1` prefixes every name with `vm-`. The former integration option *Piggyback host prefix* was removed in favour of this rule.
 
 For hosts monitored only through this integration:
 
@@ -151,11 +157,11 @@ Existing custom rules remain effective. Cached VM groups use the stricter of nor
 
 ## Collection and security
 
-Only GET requests are used. Redirects are blocked; response size, pagination, detail fallbacks and overall runtime are bounded. Snapshot collection makes one additional request per VM, limited to 100 VMs per run. VM detail fallback is limited to ten VMs per run and the remaining time budget. Requested but incomplete collections are reported explicitly; a failed source collection never emits old inventory as current.
+Resource collection uses GET requests; optional OAuth renewal uses POST `/oauth/token`. Redirects are blocked for both. Response size, pagination, detail fallbacks and overall runtime are bounded. Snapshot collection makes one additional request per VM, limited to 100 VMs per run. VM detail fallback is limited to ten VMs per run and the remaining time budget. Requested but incomplete collections are reported explicitly; a failed source collection never emits old inventory as current.
 
 Persistent metric/hardware caches are scoped by site, appliance URL and token identity under `$OMD_ROOT/var/check_mk/morpheus_vm_stats/` and `morpheus_hardware/`. Identity directories use mode 0700; files use 0600. Without `OMD_ROOT`, persistent caches are disabled. Removed-object cache files are not garbage-collected automatically and never create active inventory.
 
-The token uses Checkmk's Password store and special-agent argument mechanism. CLI diagnostics can expose arguments. Optional `setproctitle` reduces process-title exposure after startup. Token refresh is not implemented. See [SECURITY.md](SECURITY.md).
+Bootstrap credentials use Checkmk's Password store. Checkmk 2.5 passes references through its public password-store API; 2.4 retains the documented plain argument transport. Optional `setproctitle` reduces process-title exposure after startup on that older transport. The rolling pair is stored under `$OMD_ROOT/var/check_mk/morpheus_oauth/` in plaintext private files (0600) within a private directory (0700). Files are owned by the site user and protected by a process lock, atomic replacement and a recovery journal. They are not written back to the central Password store. Protect and back up this directory as credentials. See [SECURITY.md](SECURITY.md) and [AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
 ## Build and validation
 
@@ -166,13 +172,13 @@ python3 -m unittest discover -s tests -v
 python3 build.py --download-url https://github.com/pwladzinski/checkmk-morpheus
 ```
 
-Output: `dist/morpheus-1.2.0.mkp`. On a Checkmk 2.4/2.5 site with its public APIs installed:
+Output: `dist/morpheus-1.3.0.mkp`. On a Checkmk 2.4/2.5 site with its public APIs installed:
 
 ```bash
 python3 tests/validate_public_api.py
 ```
 
-Function-level tests use small result-object shims; the second script uses real public API classes. [VALIDATION_1.2.0.md](docs/VALIDATION_1.2.0.md) records exact snapshots and results. Live collection, the monitoring core and GUI rendering require target-site verification.
+Function-level tests use small result-object shims; the second script uses real public API classes. [VALIDATION_1.3.0.md](docs/VALIDATION_1.3.0.md) records exact snapshots and results. HTTPS tests use a local synthetic OAuth provider. Live Morpheus renewal, the monitoring core and GUI rendering require target-site verification.
 
 ## Support and publication
 

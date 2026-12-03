@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Pawel Wladzinski <pawel.wladzinski@vayana.pl>
 from cmk.rulesets.v1 import Help, Label, Title
 from cmk.rulesets.v1.form_specs import (
-    BooleanChoice, DefaultValue, Dictionary, DictElement, Integer,
-    Password, String, SingleChoice, SingleChoiceElement, migrate_to_password, validators,
+    BooleanChoice, CascadingSingleChoice, CascadingSingleChoiceElement, DefaultValue, Dictionary, DictElement,
+    FixedValue, Integer, List, Password, String, SingleChoice, SingleChoiceElement, migrate_to_password, validators,
 )
 from cmk.rulesets.v1.rule_specs import SpecialAgent, Topic
 
@@ -15,6 +15,22 @@ def form():
             custom_validate=(validators.LengthInRange(min_value=9),))),
         'token': DictElement(required=True, parameter_form=Password(
             title=Title('API bearer token'), migrate=migrate_to_password)),
+        'oauth_refresh': DictElement(parameter_form=Dictionary(
+            title=Title('Automatically renew API tokens (OAuth refresh token)'),
+            help_text=Help('Enter a matching access/refresh token pair from the same Morpheus API key. '
+                           'The polling site saves the rotated credentials privately and renews at least daily. '
+                           'Does not require access to OAuth client administration. '
+                           'Expired/revoked refresh tokens still require a new pair.'),
+            elements={
+                'refresh_token': DictElement(required=True, parameter_form=Password(
+                    title=Title('Initial refresh token'), migrate=migrate_to_password)),
+                'client_id': DictElement(required=True, parameter_form=String(
+                    title=Title('OAuth client ID'), prefill=DefaultValue('morph-api'),
+                    custom_validate=(validators.LengthInRange(min_value=1, max_value=200),))),
+                'client_secret': DictElement(parameter_form=Password(
+                    title=Title('OAuth client secret (only if required by the client)'),
+                    migrate=migrate_to_password)),
+            })),
         'insecure': DictElement(parameter_form=BooleanChoice(
             title=Title('Disable TLS certificate verification'), label=Label('Accept self-signed/untrusted certificate'))),
         'skip_infrastructure': DictElement(parameter_form=BooleanChoice(
@@ -37,15 +53,37 @@ def form():
         'zone_id': DictElement(parameter_form=Integer(title=Title('Restrict infrastructure and VMs to cloud ID'),
             help_text=Help('Omit to include all clouds visible to the API account. Enter the cloud ID from the target appliance.'),
             custom_validate=(validators.NumberInRange(min_value=1),))),
+        'vm_clouds': DictElement(parameter_form=CascadingSingleChoice(
+            title=Title('Clouds for VM piggyback data'),
+            help_text=Help('Restricts only the VM piggyback data. Clouds, clusters, hypervisors and datastores of all '
+                           'clouds stay monitored. Enter cloud names as shown in Morpheus (case-insensitive) or cloud IDs. '
+                           'Names that match no cloud raise a warning on the Morpheus API service.'),
+            prefill=DefaultValue('all'),
+            elements=[
+                CascadingSingleChoiceElement(name='all', title=Title('All clouds'),
+                    parameter_form=FixedValue(value=None, label=Label('VM piggyback data for all clouds'))),
+                CascadingSingleChoiceElement(name='include', title=Title('Only these clouds'),
+                    parameter_form=List(element_template=String(title=Title('Cloud name or ID'),
+                        custom_validate=(validators.LengthInRange(min_value=1),)),
+                        custom_validate=(validators.LengthInRange(min_value=1),))),
+                CascadingSingleChoiceElement(name='exclude', title=Title('All clouds except these'),
+                    parameter_form=List(element_template=String(title=Title('Cloud name or ID'),
+                        custom_validate=(validators.LengthInRange(min_value=1),)),
+                        custom_validate=(validators.LengthInRange(min_value=1),))),
+            ])),
         'name_mode': DictElement(required=True, parameter_form=SingleChoice(
-            title=Title('Piggyback host identity'), prefill=DefaultValue('id'), elements=[
+            title=Title('Piggyback host identity'), prefill=DefaultValue('id'),
+            help_text=Help('ID mode yields morpheus-vm-<server-id>; name modes use the Morpheus value unchanged. '
+                           'To rename piggybacked hosts, use the Checkmk rule "Hostname translation for piggybacked hosts" '
+                           'on the API source host.'),
+            elements=[
                 SingleChoiceElement(name='id', title=Title('Stable Morpheus server ID')),
                 SingleChoiceElement(name='name', title=Title('VM name (must be unique)')),
                 SingleChoiceElement(name='hostname', title=Title('Guest hostname (must be unique)'))])),
-        'prefix': DictElement(required=True, parameter_form=String(
-            title=Title('Piggyback host prefix'), prefill=DefaultValue('morpheus-vm-'),
-            help_text=Help('Use empty prefix only when intentionally matching existing host names.'))),
-    })
+    },
+        # Removed option; keep existing rules loadable. Use "Hostname translation for piggybacked hosts".
+        ignored_elements=('prefix',),
+    )
 
 rule_spec_morpheus = SpecialAgent(name='morpheus', title=Title('HPE Morpheus'),
     topic=Topic.CLOUD, parameter_form=form)

@@ -19,8 +19,12 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHandler
 
-VERSION = '1.2.0'
-BUILD_REVISION = '2026-11-20'
+# Also support running this stdlib collector directly from the source bundle.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from morpheus.lib.oauth import OAuthError, OAuthSession
+
+VERSION = '1.3.0-b5'
+BUILD_REVISION = '2026-11-30'
 
 class CollectionError(Exception):
     pass
@@ -36,7 +40,9 @@ def numeric(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 class API:
-    def __init__(self, url, token, insecure=False, timeout=20, budget=50):
+    def __init__(self, url, token, insecure=False, timeout=20, budget=50, *,
+                 refresh_token=None, client_id='morph-api', client_secret=None,
+                 oauth_state_dir=None):
         parsed = urlsplit(url)
         if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('', '/'):
             raise CollectionError('URL must be https://hostname[:port] without path or credentials')
@@ -50,27 +56,43 @@ class API:
         self.timeout, self.deadline = timeout, time.monotonic() + budget
         context = ssl._create_unverified_context() if insecure else ssl.create_default_context()
         self.opener = build_opener(NoRedirect(), HTTPSHandler(context=context))
+        self.auth = (OAuthSession(self.url, token, refresh_token, self.opener,
+                                 timeout=timeout, deadline=self.deadline, client_id=client_id,
+                                 client_secret=client_secret, state_directory=oauth_state_dir)
+                     if refresh_token is not None else None)
+        self._oauth_recovery_used = False
 
     def get(self, endpoint, **query):
-        remaining = self.deadline - time.monotonic()
-        if remaining <= 0:
-            raise CollectionError('Collection time budget exceeded')
         path = '/api/' + endpoint
-        req = Request(self.url + path + ('?' + urlencode(query) if query else ''),
-                      headers={'Authorization': 'Bearer ' + self.token, 'Accept': 'application/json'})
-        try:
-            with self.opener.open(req, timeout=min(self.timeout, remaining)) as response:
-                # Bound memory even for a malfunctioning endpoint.
-                raw = response.read(32 * 1024 * 1024 + 1)
-                if len(raw) > 32 * 1024 * 1024:
-                    raise CollectionError(path + ': response exceeds 32 MiB')
-                obj = json.loads(raw)
-        except HTTPError as exc:
-            raise CollectionError(f'{path}: HTTP {exc.code} (check token, permissions or URL)') from None
-        except (URLError, TimeoutError, OSError):
-            raise CollectionError(path + ': connection/TLS/timeout failure') from None
-        except (ValueError, UnicodeError):
-            raise CollectionError(path + ': invalid JSON') from None
+        token = self.auth.token() if self.auth is not None else self.token
+        for attempt in range(2):
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise CollectionError('Collection time budget exceeded')
+            req = Request(self.url + path + ('?' + urlencode(query) if query else ''),
+                          headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'})
+            try:
+                with self.opener.open(req, timeout=min(self.timeout, remaining)) as response:
+                    # Bound memory even for a malfunctioning endpoint.
+                    raw = response.read(32 * 1024 * 1024 + 1)
+                    if len(raw) > 32 * 1024 * 1024:
+                        raise CollectionError(path + ': response exceeds 32 MiB')
+                    obj = json.loads(raw)
+                break
+            except HTTPError as exc:
+                if (exc.code == 401 and self.auth is not None and attempt == 0
+                        and not self._oauth_recovery_used):
+                    self._oauth_recovery_used = True
+                    token = self.auth.token(rejected_token=token)
+                    continue
+                if exc.code == 401 and self.auth is not None:
+                    self.auth.failure = 'Morpheus rejected access after the permitted refresh retry (HTTP 401)'
+                # In particular, never refresh on HTTP 403 or license errors.
+                raise CollectionError(f'{path}: HTTP {exc.code} (check token, permissions or URL)') from None
+            except (URLError, TimeoutError, OSError):
+                raise CollectionError(path + ': connection/TLS/timeout failure') from None
+            except (ValueError, UnicodeError):
+                raise CollectionError(path + ': invalid JSON') from None
         if not isinstance(obj, dict) or obj.get('success') is False:
             raise CollectionError(path + ': API reported failure or invalid object')
         return obj
@@ -294,12 +316,15 @@ def complete_vm_stats(api, vms):
         except (ValueError, TypeError):
             vm['stats_detail_status'] = 'invalid detail timestamp'
 
-def host_name(vm, mode, prefix):
+ID_HOST_PREFIX = 'morpheus-vm-'
+
+
+def host_name(vm, mode):
+    # Further renaming belongs to Checkmk's "Hostname translation for piggybacked hosts" rule.
     if mode == 'id':
-        raw = str(vm['id'])
+        name = ID_HOST_PREFIX + str(vm['id'])
     else:
-        raw = str(vm.get(mode) or vm.get('name') or vm['id'])
-    name = prefix + raw
+        name = str(vm.get(mode) or vm.get('name') or ID_HOST_PREFIX + str(vm['id']))
     if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', name):
         raise CollectionError('Invalid piggyback host name; use ID mode or configure name mapping')
     return name
@@ -593,36 +618,76 @@ def collect_infrastructure(api, clouds, zone_id=None, hardware_details=False):
     return result
 
 
-def collect(api, zone_id=None, name_mode='id', prefix='morpheus-vm-', source_host='', skip_infrastructure=False, hardware_details=False, features=None):
+def cloud_matches(zone, selector):
+    """A selector matches a cloud by name (case-insensitive) or by numeric ID."""
+    selector = str(selector).strip()
+    return (selector.casefold() == str(zone.get('name') or '').strip().casefold()
+            or (selector.isdigit() and selector == str(zone.get('id'))))
+
+
+def filter_vm_clouds(vms, raw_vms, zones, vm_clouds):
+    """Restrict VM piggyback data to selected clouds; infrastructure is unaffected."""
+    if not vm_clouds:
+        return vms, raw_vms, None, []
+    mode, selectors = vm_clouds
+    selectors = [s.strip() for s in selectors if str(s).strip()]
+    warnings = ['VM cloud filter: no cloud named or numbered %r is visible to the API account' % s
+                for s in selectors if not any(cloud_matches(z, s) for z in zones)]
+    keep = [any(cloud_matches(vm.get('zone') or {}, s) for s in selectors) == (mode == 'include') for vm in vms]
+    kept = [vm for vm, k in zip(vms, keep) if k]
+    kept_raw = [raw for raw, k in zip(raw_vms, keep) if k]
+    info = {'mode': mode, 'clouds': selectors, 'skipped_vms': len(vms) - len(kept)}
+    return kept, kept_raw, info, warnings
+
+
+def collect(api, zone_id=None, name_mode='id', source_host='', skip_infrastructure=False, hardware_details=False, features=None, vm_clouds=None):
     health = normalize_health(api.get('health'))
     filters = {'zoneId': zone_id} if zone_id else {}
     # All endpoint calls must succeed before emitting ANY piggyback inventory.
-    clouds = [normalize_cloud(z) for z in api.listing('zones', 'zones') if not zone_id or int(z['id']) == zone_id]
+    zones = api.listing('zones', 'zones')
+    clouds = [normalize_cloud(z) for z in zones if not zone_id or int(z['id']) == zone_id]
     if zone_id and not clouds:
         raise CollectionError('Selected cloud ID not visible to API account')
     assign_service_items(clouds)
     raw_vms = api.listing('servers', 'servers', vm='true', **filters)
     vms = [normalize_vm(v) for v in raw_vms]
+    vms, raw_vms, vm_filter, warnings = filter_vm_clouds(vms, raw_vms, zones, vm_clouds)
     if features and features.get('volumes'):
         for raw, vm in zip(raw_vms, vms):
             vm['volumes'] = normalize_volumes(raw)
-    names = set()
+    by_name = {}
     for vm in vms:
-        vm['piggyback_name'] = host_name(vm, name_mode, prefix)
-        if vm['piggyback_name'] in names or vm['piggyback_name'] == source_host:
-            raise CollectionError('Piggyback name collision; use unique ID mode')
-        names.add(vm['piggyback_name'])
+        vm['piggyback_name'] = host_name(vm, name_mode)
+        # A VM named like the source host (e.g. the Morpheus appliance VM itself) is fine:
+        # its piggyback data only carries the morpheus_vm section, which the source host
+        # never emits itself, so Checkmk merges both without overlap (like vCenter VMs).
+        by_name.setdefault(vm['piggyback_name'], []).append(vm)
+    duplicates = {name: group for name, group in by_name.items() if len(group) > 1}
+    if duplicates:
+        raise CollectionError('Piggyback name collision: ' + '; '.join(
+            'several VMs map to %r (%s)' % (name, ', '.join(
+                'ID %s, cloud %s' % (vm['id'], (vm.get('zone') or {}).get('name') or (vm.get('zone') or {}).get('id') or '?')
+                for vm in group))
+            for name, group in sorted(duplicates.items())) + '; use unique ID mode or restrict the clouds for VM piggyback data')
     complete_vm_stats(api, vms)
     retain_vm_stats(api, vms)
     infrastructure = {} if skip_infrastructure else collect_infrastructure(api, clouds, zone_id, hardware_details)
     extensions = collect_extensions(api, vms, infrastructure, features) if features and any(features.values()) else {}
-    return {'health': health, 'clouds': clouds, 'vms': vms, 'infrastructure': infrastructure, 'extensions': extensions, 'collected_at': time.time(), 'zone_id': zone_id}
+    return {'health': health, 'clouds': clouds, 'vms': vms, 'infrastructure': infrastructure, 'extensions': extensions, 'collected_at': time.time(), 'zone_id': zone_id,
+            'vm_filter': vm_filter, 'warnings': warnings}
 
 def section(name, value):
     return '<<<' + name + ':sep(0)>>>\n' + json.dumps(value, ensure_ascii=True, separators=(',', ':')) + '\n'
 
 def render(data, duration):
-    out = section('morpheus_api', {'success': True, 'version': VERSION, 'revision': BUILD_REVISION, 'vm_count': len(data['vms']), 'cloud_count': len(data['clouds']), 'duration': duration})
+    api_status = {'success': True, 'version': VERSION, 'revision': BUILD_REVISION, 'vm_count': len(data['vms']), 'cloud_count': len(data['clouds']), 'duration': duration}
+    if data.get('vm_filter'):
+        api_status['vm_filter'] = data['vm_filter']
+    if data.get('warnings'):
+        api_status['warnings'] = data['warnings']
+    out = section('morpheus_api', api_status)
+    if data.get('authentication'):
+        out += section('morpheus_auth', data['authentication'])
     out += section('morpheus_platform', data['health'])
     out += section('morpheus_clouds', data['clouds'])
     if data.get('infrastructure'):
@@ -647,12 +712,43 @@ def render(data, duration):
         out += '<<<<>>>>\n'
     return out
 
+def read_secret(args, name):
+    reference = getattr(args, name + '_id', None)
+    if reference is not None:
+        try:
+            from cmk.password_store.v1_unstable import dereference_secret
+            return dereference_secret(reference).reveal()
+        except Exception:
+            raise CollectionError('Cannot resolve the Checkmk password-store reference; check the site login environment') from None
+    if (filename := getattr(args, name + '_file', None)) is not None:
+        try:
+            with open(filename, encoding='utf-8') as source:
+                value = source.read(8193)
+            if len(value) > 8192:
+                raise CollectionError('Credential file exceeds the supported size')
+            return value.strip()
+        except OSError:
+            raise CollectionError('Cannot read the credential file') from None
+    return getattr(args, name, None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', required=True)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--token')
     group.add_argument('--token-file')
+    group.add_argument('--token-id')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--refresh-token')
+    group.add_argument('--refresh-token-file')
+    group.add_argument('--refresh-token-id')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--client-secret')
+    group.add_argument('--client-secret-file')
+    group.add_argument('--client-secret-id')
+    parser.add_argument('--client-id', default='morph-api')
+    parser.add_argument('--oauth-state-dir')
     parser.add_argument('--insecure', action='store_true')
     parser.add_argument('--skip-infrastructure', action='store_true')
     parser.add_argument('--hardware-details', action='store_true')
@@ -660,32 +756,50 @@ def main():
         parser.add_argument('--collect-' + feature, action='store_true')
     parser.add_argument('--timeout', type=int, default=20)
     parser.add_argument('--zone-id', type=int)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--vm-cloud-include', action='append', metavar='CLOUD',
+                       help='Only emit VM piggyback data for this cloud name or ID (repeatable)')
+    group.add_argument('--vm-cloud-exclude', action='append', metavar='CLOUD',
+                       help='Emit no VM piggyback data for this cloud name or ID (repeatable)')
     parser.add_argument('--name-mode', choices=['id', 'name', 'hostname'], default='id')
-    parser.add_argument('--prefix', default='morpheus-vm-')
     parser.add_argument('--source-host', default='')
     args = parser.parse_args()
     started = time.monotonic()
+    api = None
     try:
         if args.timeout < 1:
             raise CollectionError('Timeout must be positive')
-        if args.token_file:
-            with open(args.token_file, encoding='utf-8') as f:
-                token = f.read(8192).strip()
-        else:
-            token = args.token
         # Where installed, suppress credentials from the process title early.
         try:
             import setproctitle
             setproctitle.setproctitle('agent_morpheus')
         except ImportError:
             pass
+        token = read_secret(args, 'token')
+        refresh_token = read_secret(args, 'refresh_token')
+        client_secret = read_secret(args, 'client_secret')
+        if refresh_token is None and (client_secret is not None or args.oauth_state_dir is not None):
+            raise CollectionError('OAuth client secret/state directory requires a refresh token')
         features = {name: getattr(args, 'collect_' + name) for name in ('snapshots', 'volumes', 'virtual_switches', 'alarms', 'license')}
-        data = collect(API(args.url, token, args.insecure, args.timeout), args.zone_id, args.name_mode, args.prefix, args.source_host, args.skip_infrastructure, args.hardware_details, features)
+        oauth = {} if refresh_token is None else {
+            'refresh_token': refresh_token, 'client_id': args.client_id,
+            'client_secret': client_secret, 'oauth_state_dir': args.oauth_state_dir}
+        api = API(args.url, token, args.insecure, args.timeout, **oauth)
+        vm_clouds = (('include', args.vm_cloud_include) if args.vm_cloud_include else
+                     ('exclude', args.vm_cloud_exclude) if args.vm_cloud_exclude else None)
+        data = collect(api, args.zone_id, args.name_mode, args.source_host, args.skip_infrastructure, args.hardware_details, features,
+                       vm_clouds)
+        if getattr(api, 'auth', None) is not None:
+            data['authentication'] = api.auth.diagnostics()
         print(render(data, time.monotonic() - started), end='')
-    except (CollectionError, OSError) as exc:
+    except (CollectionError, OAuthError, OSError) as exc:
         # No raw response bodies, credentials or traceback on normal failures.
-        message = str(exc) if isinstance(exc, CollectionError) else 'Cannot read token file'
+        message = str(exc) if isinstance(exc, (CollectionError, OAuthError)) else 'Cannot access collector state'
         print(section('morpheus_api', {'success': False, 'message': message}), end='')
+        if getattr(api, 'auth', None) is not None:
+            if isinstance(exc, OAuthError):
+                api.auth.failure = message
+            print(section('morpheus_auth', api.auth.diagnostics()), end='')
         print('Morpheus collection failed: ' + message, file=sys.stderr)
         return 1
     except Exception:

@@ -1,30 +1,29 @@
-# Publish HPE Morpheus Monitoring 1.2.0
+# Publish HPE Morpheus Monitoring 1.3.0
 
 Repository: https://github.com/pwladzinski/checkmk-morpheus  
 Existing Exchange listing: https://exchange.checkmk.com/p/morpheus
 
-Keep the package identity `morpheus`, version `1.2.0`, maintainer attribution and GPL-2.0-only license. This bundle is the requested 2026-11-20 revision of the earlier 1.2.0 archive; use its updated source, MKP and checksums together. Source, examples, configuration labels and release text are English and contain no customer defaults.
+Keep package identity `morpheus`, maintainer Pawel Wladzinski
+<pawel.wladzinski@vayana.pl> and GPL-2.0-only license. Version **1.3.0** adds
+optional OAuth renewal; public 1.2.0 archives remain unchanged. Public source,
+examples and release text are English and contain no customer defaults.
 
-## 1. Update GitHub through the website
+## Review and verify
 
-1. Extract `Morpheus_Checkmk_2.4-2.5_MKP_1.2.0.zip` on your computer. The archive contains repository-root files directly.
-2. Open the repository's **Code** tab on `main`, then **Add file > Upload files**.
-3. Drag the extracted contents into the upload area: `src`, `tests`, `tools`, `docs`, `package` and the root files. Upload their contents at repository root; do not upload the ZIP as the source tree or add a versioned wrapper directory.
-4. Include `.gitignore` and `.gitattributes`. On macOS, press **Command + Shift + .** in Finder to display dotfiles. If the browser skips them, use **Add file > Create new file** with the exact filename and paste the supplied file content.
-5. Review replacement files. Use commit message `Release 1.2.0: maintenance states and Checkmk 2.5 compatibility`.
-6. Commit to `main`, or use a branch and review/merge it first. Confirm `README.md`, `src/morpheus/lib/status.py`, `docs/UPGRADE_1.2.0.md` and `package/morpheus-1.2.0.mkp` are visible at the expected paths.
+Review and merge the prepared pull request into `main`. The source, documentation,
+`package/morpheus-1.3.0.mkp` and `package/SHA256SUMS.txt` must correspond to the same
+reviewed commit. Historical package files may remain in the repository.
 
-GitHub uploads replace matching files but do not remove old files automatically. Older versioned folders or ZIPs are not needed for the current source layout; remove those separately only when you intend to. Preserve project history through commits and release tags.
+For manual browser upload, place the extracted source contents at repository
+root, including dotfiles, rather than uploading a ZIP as the source tree. A ZIP
+is not needed when the pull request contains the complete change.
 
-The supplied `.gitignore` explicitly permits `package/*.mkp`; build output under `dist/` remains ignored. The release ZIP contains the exact installable MKP in `package/`.
+Follow [UPGRADE_1.3.0.md](UPGRADE_1.3.0.md) and
+[AUTHENTICATION.md](AUTHENTICATION.md) for exact-package acceptance on the target
+sites. The [validation record](VALIDATION_1.3.0.md) distinguishes local synthetic
+provider tests/public APIs from real Morpheus and Checkmk core acceptance.
 
-## 2. Verify the exact package on a site
-
-Use [UPGRADE_1.2.0.md](UPGRADE_1.2.0.md). Install matching code centrally and on relevant collecting/checking sites, including mixed 2.4/2.5 sites where supported by Checkmk. Run `cmk-validate-plugins`, collect without cache, verify maintenance/failure states, discover services and inspect graphs.
-
-The supplied [validation record](VALIDATION_1.2.0.md) covers local regressions and actual public APIs. It does not claim a live monitoring-core run.
-
-To rebuild and check the source package locally:
+To rebuild:
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -32,27 +31,25 @@ python3 build.py --download-url https://github.com/pwladzinski/checkmk-morpheus
 python3 tests/validate_package.py
 ```
 
-## 3. Create the GitHub release
+## GitHub release
 
-1. Open **Releases > Draft a new release**.
-2. Choose a new tag `v1.2.0`, targeting the reviewed `main` commit.
-3. Title: `HPE Morpheus Monitoring 1.2.0`.
-4. Paste [RELEASE_NOTES_1.2.0_EN.md](RELEASE_NOTES_1.2.0_EN.md).
-5. Attach `morpheus-1.2.0.mkp` and `SHA256SUMS.txt` from the extracted `package/` directory. GitHub also provides source archives from the tag automatically.
-6. Use the normal release label, not pre-release. Review the selected tag, assets and preview, then publish.
+After target-site acceptance, open **Releases > Draft a new release**. Create tag
+`v1.3.0` on the reviewed `main` commit; title **HPE Morpheus Monitoring 1.3.0**.
+Paste [RELEASE_NOTES_1.3.0_EN.md](RELEASE_NOTES_1.3.0_EN.md) and attach the exact
+`morpheus-1.3.0.mkp` plus `SHA256SUMS.txt` from `package/`. GitHub creates tagged
+source archives automatically. Review the selected commit and assets, then
+publish. Do not replace an already published 1.2.0 package with different bytes.
 
-Check the attachment against the checksum before publication. For this requested same-version revision, replace the earlier 1.2.0 draft assets together and verify the updated checksum. The installed collector identifies this revision as 2026-11-20; follow the upgrade guide for same-version reinstallation.
+## Checkmk Exchange
 
-## 4. Add the Exchange version
+Sign in as the owner of the existing Morpheus listing and choose **Add Version**.
+Upload **morpheus-1.3.0.mkp**. Confirm title, author and version, minimum **2.4.0**,
+Until Version **2.5.0p99** (exclusive), and Website
+**https://github.com/pwladzinski/checkmk-morpheus**. Retain the existing icon.
+Use [EXCHANGE_DESCRIPTION_EN.md](EXCHANGE_DESCRIPTION_EN.md) for the general
+listing and the release-notes file for version notes where the form permits.
+Submit for review. The Exchange can moderate the version before publication.
 
-Sign in with the account that owns the existing `morpheus` listing. Open its management/edit page and use **Add Version** (or the current new-version action). Keep the same listing rather than creating a second package.
-
-- Upload **`morpheus-1.2.0.mkp`**, not the source ZIP.
-- Confirm version **1.2.0**, title **HPE Morpheus Monitoring**, and author **Pawel Wladzinski <pawel.wladzinski@vayana.pl>**.
-- Confirm minimum **2.4.0**, Until Version **2.5.0p99**, and project URL.
-- Use [RELEASE_NOTES_1.2.0_EN.md](RELEASE_NOTES_1.2.0_EN.md) for version notes and [EXCHANGE_DESCRIPTION_EN.md](EXCHANGE_DESCRIPTION_EN.md) for the general listing description.
-- Retain the existing project icon, review the form and submit.
-
-Exchange may moderate the new version. An under-review submission is not yet approved. The package/source files have been prepared; no upload or publication is performed automatically.
-
-References: [GitHub release management](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository), [Checkmk Exchange upload guide](https://exchange.checkmk.com/how-to-upload).
+The runtime OAuth state directory is secret material and must never be included
+in GitHub, a release archive, Exchange upload or screenshots. Release artifacts
+contain source code and license text only.

@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.2.0'
+VERSION = '1.3.0-b5'
 
 
 def main():
@@ -26,10 +26,10 @@ def main():
         assert manifest['title'] == 'HPE Morpheus Monitoring'
         assert manifest['author'] == 'Pawel Wladzinski <pawel.wladzinski@vayana.pl>'
         assert manifest['version.min_required'] == '2.4.0'
-        assert manifest['version.usable_until'] == '2.5.0p99'
-        assert manifest['download_url'] == 'https://github.com/pwladzinski/checkmk-morpheus'
+        assert manifest['version.usable_until'] == '3.1.0'
+        assert manifest['download_url'] == 'https://github.com/Gulaschcowboy/checkmk-morpheus'
         listed = manifest['files']['cmk_addons_plugins']
-        assert len(listed) == len(set(listed)) == 10
+        assert len(listed) == len(set(listed)) == 11
         with tarfile.open(fileobj=io.BytesIO(archive.extractfile('cmk_addons_plugins.tar').read())) as inner:
             assert sorted(inner.getnames()) == sorted(listed)
             for member in inner:
@@ -42,8 +42,8 @@ def main():
                 assert member.mode == (0o755 if name.parent.name == 'libexec' else 0o644)
                 if name.suffix == '.py' or name.name == 'agent_morpheus':
                     ast.parse(payload, filename=member.name)
-    print('Package integrity: 10 files match source, manifests agree, paths and modes valid')
-    print('Version contract: 1.2.0; minimum 2.4.0; Until Version 2.5.0p99 (exclusive)')
+    print('Package integrity: 11 files match source, manifests agree, paths and modes valid')
+    print('Version contract: 1.3.0-b5; minimum 2.4.0; Until Version 3.1.0 (exclusive)')
     print('SHA256:', hashlib.sha256(content).hexdigest())
 
 

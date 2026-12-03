@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.3.0-b5 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- New rule option *Clouds for VM piggyback data*: all clouds (default), only these clouds, or all clouds except these. Clouds are entered by name as shown in Morpheus (case-insensitive) or by ID. Only VM piggyback data is filtered; clouds, clusters, hypervisors and datastores of all clouds stay monitored. The *Morpheus API* service shows the active filter and the number of skipped VMs, and goes WARN for names that match no visible cloud. Typical use: exclude the old cloud during a migration where the same VMs exist in two clouds.
+- OAuth refresh: send `grant_type`, `client_id` and `scope=write` in the query string and only the secrets in the form body, as in the Morpheus API documentation. The previous body-only request was observed to fail with HTTP 5xx on a Morpheus 9.1 appliance while the documented form succeeded.
+
+## 1.3.0-b4 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Name collision error now lists every colliding name with the Morpheus VM IDs and clouds involved, so duplicates can be located without API access.
+
+## 1.3.0-b3 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Name mode: a VM whose name equals the source host (e.g. the Morpheus appliance VM) no longer aborts the collection. Its piggyback data only contains `morpheus_vm`, which the source host never emits, so Checkmk merges both cleanly (same pattern as the vCenter VM with the vSphere agent). Duplicate VM names are still rejected.
+
+## 1.3.0-b2 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- OAuth: split the generic "Refresh endpoint unavailable" diagnosis into redirect, HTTP 404, HTTP 5xx, other HTTP status, TLS, timeout and connection errors. Still no raw provider text or tokens in the output.
+- Name mode: the piggyback collision error now names the colliding host and says whether a VM name equals the source host or several VMs map to the same name.
+
+## 1.3.0-b1 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Integrate upstream PR #5 (1.3.0, automatic OAuth token renewal) on top of the fork betas 1.2.1-b1/-b2: Checkmk 3.0 support (Until Version `3.1.0`) and removal of the *Piggyback host prefix* option.
+- Collector no longer accepts `--prefix`; OAuth arguments are unchanged from upstream 1.3.0.
+
+## 1.3.0 — 2026-11-30 (upstream PR #5, not released upstream)
+
+- Add opt-in OAuth renewal using a matching access/refresh token pair and `POST /oauth/token`; OAuth-client management and `/api/clients` are not required.
+- Renew on initialization, before access-token expiry and at most daily between successful polls. On a data GET returning 401, renew and retry the GET once; never renew because of 403 or license denial.
+- Persist the rolling pair on the polling site with private ownership/modes, per-session process locks, atomic updates, directory/file fsync and a recoverable pending journal. Configuration retains the bootstrap pair; rotations do not change metric/hardware cache identities.
+- Coalesce competing refreshes on one site. Isolate state by appliance, client and bootstrap credentials. Preserve still-valid access on transient refresh failures, warn and retry after five minutes; fail explicitly when access is unusable.
+- Add the Morpheus Authentication service with expiry, last/next refresh and provider rotation details. Preserve static-token configuration and all existing service/metric identities and thresholds.
+- Use public Checkmk 2.5 password-store references for bootstrap access, refresh and optional client-secret values. Preserve the documented 2.4 argument transport and file-based CLI inputs.
+- Add OAuth unit/process-lock regressions and local HTTPS-provider integration tests. Document distributed-state ownership, backup/recovery, provider rotation limits and CMC activation without a full site restart.
+- Keep minimum Checkmk `2.4.0`, exclusive Until Version `2.5.0p99`, maintainer and GPL-2.0-only license.
+
+## 1.2.1-b2 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Remove the integration option *Piggyback host prefix* and the collector argument `--prefix`. Checkmk provides the rule **Hostname translation for piggybacked hosts** for renaming piggybacked hosts (regex, case conversion, domain stripping, explicit mappings) on the source host. ID mode keeps the identity `morpheus-vm-<server-id>`; VM name and guest hostname modes now use the Morpheus value unchanged.
+- Existing rules containing the removed option still load (the stored value is ignored and dropped on the next save).
+- Upgrade note: rules using name or hostname mode with a non-empty prefix change the piggyback host names. To keep the former names, add a hostname translation rule on the API source host, e.g. regex `(.*)` → `morpheus-vm-\1` (former default prefix). A rule in ID mode with a custom prefix needs `morpheus-vm-(.*)` → `<custom prefix>\1`.
+
+## 1.2.1-b1 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Support Checkmk 3.0: raise manifest Until Version from `2.5.0p99` to `3.1.0` (exclusive); minimum stays `2.4.0`. No plugin code changes were required — all used public APIs (`agent_based.v2`, `rulesets.v1`, `server_side_calls.v1`, `graphing.v1`) load unchanged on 2.5.0p23 and 3.0.0.
+- Point `download_url` to the maintained fork.
+
 ## 1.2.0 — 2026-11-19, revised 2026-11-20
 
 - Support the public plugin APIs of Checkmk 2.4 and 2.5. Set manifest minimum to `2.4.0` and Until Version to `2.5.0p99` (exclusive, as defined by Checkmk).

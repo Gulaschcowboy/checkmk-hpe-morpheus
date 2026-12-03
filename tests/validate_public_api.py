@@ -57,14 +57,16 @@ for path in sorted((ROOT / 'src/morpheus/rulesets').glob('*.py')):
     module = load('rules_' + path.stem, path)
     for name, rule in vars(module).items():
         if name.startswith('rule_spec_'):
-            rule.parameter_form()
+            form = rule.parameter_form()
+            if name == 'rule_spec_morpheus':
+                assert 'prefix' not in form.elements and 'prefix' in form.ignored_elements
             print('Public rules API:', name, 'form constructed')
 module = load('server_calls', ROOT / 'src/morpheus/server_side_calls/special_agent.py')
 print('Public server-side calls API: configuration loaded')
 from cmk.server_side_calls.v1 import HostConfig, Secret, SpecialAgentCommand
 parameters = {
     'url': 'https://morpheus.example.com', 'token': Secret(1),
-    'name_mode': 'name', 'prefix': 'example-vm-', 'zone_id': 1,
+    'name_mode': 'name', 'prefix': 'legacy-ignored', 'zone_id': 1,
     'collect_snapshots': True, 'collect_volumes': True,
     'collect_virtual_switches': True, 'collect_alarms': True,
     'collect_license': True, 'insecure': True,
@@ -72,11 +74,66 @@ parameters = {
 commands = list(module.special_agent_morpheus(parameters, HostConfig(name='morpheus-api')))
 assert len(commands) == 1 and isinstance(commands[0], SpecialAgentCommand)
 arguments = commands[0].command_arguments
-assert arguments[arguments.index('--token') + 1] == Secret(1).unsafe()
+if module._SAFE_REFERENCES:
+    assert arguments[arguments.index('--token-id') + 1] == Secret(1)
+else:
+    assert arguments[arguments.index('--token') + 1] == Secret(1).unsafe()
 for option in ('--collect-snapshots', '--collect-volumes', '--collect-virtual-switches',
                '--collect-alarms', '--collect-license', '--insecure'):
     assert option in arguments
+assert '--prefix' not in arguments
+assert not [a for a in arguments if isinstance(a, str) and a.startswith('--vm-cloud')]
+for mode in ('include', 'exclude'):
+    filtered = list(module.special_agent_morpheus(dict(parameters, vm_clouds=(mode, ['VMware-Cloud', '7'])),
+                                                  HostConfig(name='morpheus-api')))[0].command_arguments
+    assert [a for a in filtered if isinstance(a, str) and a.startswith('--vm-cloud')] == ['--vm-cloud-%s=VMware-Cloud' % mode, '--vm-cloud-%s=7' % mode]
+assert not [a for a in list(module.special_agent_morpheus(dict(parameters, vm_clouds=('all', None)),
+            HostConfig(name='morpheus-api')))[0].command_arguments if isinstance(a, str) and a.startswith('--vm-cloud')]
 print('Public server-side calls API: password reference and all feature arguments validated')
+oauth_parameters = dict(parameters, oauth_refresh={
+    'refresh_token': Secret(2), 'client_id': 'morph-api', 'client_secret': Secret(3)})
+arguments = list(module.special_agent_morpheus(oauth_parameters, HostConfig(name='morpheus-api')))[0].command_arguments
+for option, secret in (('--refresh-token', Secret(2)), ('--client-secret', Secret(3))):
+    if module._SAFE_REFERENCES:
+        assert arguments[arguments.index(option + '-id') + 1] == secret
+    else:
+        assert arguments[arguments.index(option) + 1] == secret.unsafe()
+assert arguments[arguments.index('--client-id') + 1] == 'morph-api'
+assert len(list(m.discover_auth({'mode': 'oauth_refresh'}))) == 1
+assert not list(m.discover_auth({'mode': 'static'}))
+for status, expected in (('ok', 0), ('warning', 1), ('critical', 2)):
+    auth = {'mode': 'oauth_refresh', 'status': status, 'message': 'Example OAuth state',
+            'expires_at': datetime.now(timezone.utc).timestamp() + 3600,
+            'rotation': 'rotated'}
+    assert max(r.state.value for r in m.check_auth(auth) if isinstance(r, Result)) == expected
+print('Public OAuth API: optional form, safe 2.5 references / compatible 2.4 arguments, authentication discovery and states passed')
+if module._SAFE_REFERENCES:
+    # Generate an encrypted fixture with the real 2.5 public API, then exercise
+    # the collector's actual reference resolver without printing any secret.
+    import os
+    import tempfile
+    import types
+    from unittest.mock import patch
+    from cmk.password_store.v1_unstable import PasswordStore, Secret as StoreSecret
+    import importlib.machinery
+    loader = importlib.machinery.SourceFileLoader('public_oauth_collector', str(ROOT / 'src/morpheus/libexec/agent_morpheus'))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    collector = importlib.util.module_from_spec(spec)
+    loader.exec_module(collector)
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        key = os.urandom(32)
+        (directory / 'key').write_bytes(key)
+        store = directory / 'passwords'
+        store.write_bytes(PasswordStore(StoreSecret(key)).dump_bytes({
+            'example-access': StoreSecret('example-access-value'),
+            'example-refresh': StoreSecret('example-refresh-value')}))
+        with patch.dict(os.environ, {'PASSWORD_STORE_SECRET_FILE': str(directory / 'key')}):
+            assert collector.read_secret(types.SimpleNamespace(token_id='example-access:' + str(store)), 'token') == 'example-access-value'
+            assert collector.read_secret(types.SimpleNamespace(refresh_token_id='example-refresh:' + str(store)), 'refresh_token') == 'example-refresh-value'
+    print('Public Checkmk 2.5 password-store API: encrypted access/refresh references resolved successfully')
+else:
+    print('Public Checkmk 2.4 password transport: documented Secret.unsafe arguments retained')
 
 # Infrastructure checks use the same runtime classes and current timestamps.
 infra = load('infrastructure', ROOT / 'src/morpheus/agent_based/infrastructure.py')

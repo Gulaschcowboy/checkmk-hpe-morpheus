@@ -1,11 +1,12 @@
-# API coverage review — 1.2.0
+# API coverage review — 1.3.0
 
-Updated: 2026-11-20, retaining the API evidence reviewed on 2026-11-05. This review compares the integration with supplied HVM API samples, its collector whitelist and public Morpheus documentation/OpenAPI. Documentation describes capabilities; it does not establish that a particular appliance, token or provider returns every field.
+Updated: 2026-11-30, retaining the API evidence reviewed on 2026-11-05. This review compares the integration with supplied HVM API samples, its collector whitelist and public Morpheus documentation/OpenAPI. Documentation describes capabilities; it does not establish that a particular appliance, token or provider returns every field.
 
 ## Implemented in this release
 
 | Area | Coverage |
 | --- | --- |
+| Authentication | Optional OAuth renewal and a dedicated health service. Rotated credentials persist on the polling site. Provider token rotation/lifetime needs target-appliance acceptance. |
 | Appliance | Application health/version; CPU; JVM heap; database connections; threads; storage; Elasticsearch and RabbitMQ status. |
 | Cloud | State and synchronization age. |
 | Hypervisor | Power, provisioning status, maintenance, cluster membership, CPU, RAM and hardware sensor summary/optional individual sensors. Explicit member failures suppress misleading usage/sensor readings. |
@@ -14,7 +15,7 @@ Updated: 2026-11-20, retaining the API evidence reviewed on 2026-11-05. This rev
 | VM | Power/state, optional guest-agent expectation, CPU, RAM and API storage with independent last-valid metric groups. |
 | VM disk IO | New optional **Morpheus VM Disk IO** item: timestamped `readIOPS` and `writeIOPS`, already present in supplied API samples. Graphs preserve API values, including zeros. |
 
-No additional endpoint or token permission is required by the 1.2.0 status-policy changes. Disk IO is discovered conditionally. The package remains read-only. Maintenance context is carried from existing hypervisor data into cluster and uplink checks; see [STATUS_POLICY.md](STATUS_POLICY.md).
+No additional endpoint or token permission is required by the 1.2.0 status-policy changes. Disk IO is discovered conditionally. Resource monitoring remains read-only. Version 1.3.0 optionally uses POST `/oauth/token` for renewal; it does not call `/api/clients` or modify managed objects. Maintenance context is carried from existing hypervisor data into cluster and uplink checks; see [STATUS_POLICY.md](STATUS_POLICY.md).
 
 ## Existing opt-in coverage
 
