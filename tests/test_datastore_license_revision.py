@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (c) 2026 Pawel Wladzinski <pawel.wladzinski@vayana.pl>
+# Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-morpheus)
 """Regressions for the 2026-11-20 revision of release 1.2.0."""
 import unittest
 from test_morpheus import State, agent, checks
@@ -140,7 +141,7 @@ class DatastoreLicenseRevisionTests(unittest.TestCase):
                                      'revision': agent.BUILD_REVISION}))
         self.assertEqual(rows[0].summary, 'Collected 8 VMs, 1 clouds')
         self.assertTrue(any('build revision: 2026-11-30' in getattr(row, 'notice', '') for row in rows))
-        self.assertEqual(agent.VERSION, '1.3.0-b7')
+        self.assertEqual(agent.VERSION, '1.3.0-b8')
 
 
 if __name__ == '__main__':

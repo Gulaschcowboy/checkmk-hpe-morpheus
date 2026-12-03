@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (c) 2026 Pawel Wladzinski <pawel.wladzinski@vayana.pl>
+# Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-morpheus)
 """Sample one VM across API update phases. Only GET; no cache timestamps changed.
 
 Keep morpheus_api_audit.py in this directory. The token is prompted, not passed

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (c) 2026 Pawel Wladzinski <pawel.wladzinski@vayana.pl>
+# Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-morpheus)
 """Read-only Morpheus API capability audit. Python 3 standard library only.
 
 Manager mode: --url https://morpheus.example.com --cloud-id 1 --output audit.txt

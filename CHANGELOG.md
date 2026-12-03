@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0-b8 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Fork attribution: MKP author is now Alex Wilms; the package description and README name Pawel Wladzinski as original author and link the fork repository (https://github.com/Gulaschcowboy/checkmk-morpheus). Original copyright notices are retained (COPYRIGHT and source headers); fork copyright lines were added. No functional changes.
+
 ## 1.3.0-b7 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
 
 - Snapshot age now uses the built-in Checkmk rule *Virtual machine snapshots* (`vm_snapshots`), the same rule as the VMware snapshot check, with age levels in days/hours/minutes for the oldest and the latest snapshot. Output and graph show both ages. Without a rule, the oldest snapshot keeps the previous defaults of 7 / 30 days; the latest snapshot has no levels by default.
