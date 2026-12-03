@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0-b6 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- VM statistics: detail lookups for powered-on VMs with missing CPU, memory or storage samples now run in parallel (4 workers, token handling serialized) and are no longer capped at ten VMs per run. They use the remaining collection budget minus a 5 s reserve; VMs not reached are reported as "lookup skipped (collection budget)". A rotation file in the agent cache orders candidates by their last attempt, so large installations get complete coverage over consecutive runs.
+- VM statistics: values the API returns without a Morpheus timestamp are now used when no timestamped sample exists, but are explicitly labelled ("no Morpheus timestamp; age refers to collection time") and are never stored in the metric cache. Timestamped samples always win.
+- *Collect health alarms* and *Collect license information* are now enabled by default (one request each). Rules with an explicit setting keep it; rules without the option now collect both.
+
 ## 1.3.0-b5 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
 
 - New rule option *Clouds for VM piggyback data*: all clouds (default), only these clouds, or all clouds except these. Clouds are entered by name as shown in Morpheus (case-insensitive) or by ID. Only VM piggyback data is filtered; clouds, clusters, hypervisors and datastores of all clouds stay monitored. The *Morpheus API* service shows the active filter and the number of skipped VMs, and goes WARN for names that match no visible cloud. Typical use: exclude the old cloud during a migration where the same VMs exist in two clouds.

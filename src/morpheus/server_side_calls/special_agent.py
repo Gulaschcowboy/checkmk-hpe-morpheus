@@ -30,8 +30,10 @@ def commands(params, host_config):
         args.append('--skip-infrastructure')
     if params.get('hardware_details'):
         args.append('--hardware-details')
+    # Alarms and license cost one request each and are on unless explicitly disabled.
+    defaults = {'alarms': True, 'license': True}
     for feature in ('snapshots', 'volumes', 'virtual_switches', 'alarms', 'license'):
-        if params.get('collect_' + feature):
+        if params.get('collect_' + feature, defaults.get(feature, False)):
             args.append('--collect-' + feature.replace('_', '-'))
     if params.get('insecure'):
         args.append('--insecure')

@@ -241,7 +241,13 @@ def check_vm_metrics(item, params, section):
         'stats': section.get('stats', {}), 'source': section.get('stats_source')}
     stats = sample.get('stats', {})
     source = sample.get('source')
-    elapsed = age(stats.get('ts'))
+    timestamp = stats.get('ts')
+    if source == 'untimed':
+        # No Morpheus timestamp: the age shown is the time since collection, not since measurement.
+        timestamp = sample.get('collected_at')
+        origin = 'VM detail endpoint' if sample.get('origin') == 'detail' else 'VM list'
+        yield Result(state=State.OK, summary='Statistics source: ' + origin + ', no Morpheus timestamp; age refers to collection time')
+    elapsed = age(timestamp)
     if source == 'detail':
         yield Result(state=State.OK, summary='Statistics source: VM detail endpoint')
     elif source == 'cache':
@@ -250,7 +256,7 @@ def check_vm_metrics(item, params, section):
     if source == 'cache':
         age_warn = min(age_warn, params.get('cache_age_warn', 120))
         age_crit = min(age_crit, params.get('cache_age_crit', 900))
-    yield from freshness(stats.get('ts'), age_warn, age_crit)
+    yield from freshness(timestamp, age_warn, age_crit)
     if elapsed is None or elapsed >= age_crit or elapsed < -300:
         return
     warn, crit = params.get('warn', 90.0), params.get('crit', 95.0)

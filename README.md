@@ -157,7 +157,7 @@ Existing custom rules remain effective. Cached VM groups use the stricter of nor
 
 ## Collection and security
 
-Resource collection uses GET requests; optional OAuth renewal uses POST `/oauth/token`. Redirects are blocked for both. Response size, pagination, detail fallbacks and overall runtime are bounded. Snapshot collection makes one additional request per VM, limited to 100 VMs per run. VM detail fallback is limited to ten VMs per run and the remaining time budget. Requested but incomplete collections are reported explicitly; a failed source collection never emits old inventory as current.
+Resource collection uses GET requests; optional OAuth renewal uses POST `/oauth/token`. Redirects are blocked for both. Response size, pagination, detail fallbacks and overall runtime are bounded. Snapshot collection makes one additional request per VM, limited to 100 VMs per run. VM detail fallback runs with four parallel workers for VMs with missing samples, bounded by the remaining time budget; a rotation file serves the least recently attempted VMs first. Requested but incomplete collections are reported explicitly; a failed source collection never emits old inventory as current.
 
 Persistent metric/hardware caches are scoped by site, appliance URL and token identity under `$OMD_ROOT/var/check_mk/morpheus_vm_stats/` and `morpheus_hardware/`. Identity directories use mode 0700; files use 0600. Without `OMD_ROOT`, persistent caches are disabled. Removed-object cache files are not garbage-collected automatically and never create active inventory.
 

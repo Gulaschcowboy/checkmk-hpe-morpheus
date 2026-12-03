@@ -8,7 +8,9 @@ import os
 import tempfile
 from collections import Counter
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
+import threading
 import json
 import math
 import re
@@ -23,7 +25,7 @@ from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHand
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from morpheus.lib.oauth import OAuthError, OAuthSession
 
-VERSION = '1.3.0-b5'
+VERSION = '1.3.0-b6'
 BUILD_REVISION = '2026-11-30'
 
 class CollectionError(Exception):
@@ -61,10 +63,18 @@ class API:
                                  client_secret=client_secret, state_directory=oauth_state_dir)
                      if refresh_token is not None else None)
         self._oauth_recovery_used = False
+        # Detail lookups run in parallel; token use and refresh must be serialized.
+        self._auth_lock = threading.Lock()
+
+    def _current_token(self):
+        if self.auth is None:
+            return self.token
+        with self._auth_lock:
+            return self.auth.token()
 
     def get(self, endpoint, **query):
         path = '/api/' + endpoint
-        token = self.auth.token() if self.auth is not None else self.token
+        token = self._current_token()
         for attempt in range(2):
             remaining = self.deadline - time.monotonic()
             if remaining <= 0:
@@ -80,11 +90,17 @@ class API:
                     obj = json.loads(raw)
                 break
             except HTTPError as exc:
-                if (exc.code == 401 and self.auth is not None and attempt == 0
-                        and not self._oauth_recovery_used):
-                    self._oauth_recovery_used = True
-                    token = self.auth.token(rejected_token=token)
-                    continue
+                if exc.code == 401 and self.auth is not None and attempt == 0:
+                    with self._auth_lock:
+                        if not self._oauth_recovery_used:
+                            self._oauth_recovery_used = True
+                            token = self.auth.token(rejected_token=token)
+                            continue
+                        # Another worker may already have refreshed; retry once with the new token.
+                        current = self.auth.token()
+                        if current != token:
+                            token = current
+                            continue
                 if exc.code == 401 and self.auth is not None:
                     self.auth.failure = 'Morpheus rejected access after the permitted refresh retry (HTTP 401)'
                 # In particular, never refresh on HTTP 403 or license errors.
@@ -274,47 +290,101 @@ def vm_stats_score(stats):
         score += int(numeric(used) and numeric(total) and used >= 0 and total > 0)
     return score
 
+# Keep a small reserve for retaining samples and rendering the agent output.
+DETAIL_RESERVE = 5
+DETAIL_WORKERS = 4
+
+
+def valid_timestamp(value):
+    try:
+        timestamp = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        return timestamp.tzinfo is not None and timestamp.timestamp() <= time.time() + 300
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def untimed_samples(stats, origin, collected_at):
+    """Values without a usable Morpheus timestamp, labelled with the collection time."""
+    samples = {}
+    if not isinstance(stats, dict) or valid_timestamp(stats.get('ts')):
+        return samples
+    marker = datetime.fromtimestamp(collected_at, timezone.utc).isoformat()
+    for group, fields in VM_METRIC_GROUPS.items():
+        selected = pick(stats, fields)
+        if valid_metric_stats(dict(selected, ts=marker), group):
+            samples[group] = {'stats': selected, 'source': 'untimed', 'origin': origin, 'collected_at': marker}
+    return samples
+
+
+def _needs_detail(vm):
+    return vm.get('powerState') == 'on' and not all(k in vm['metric_snapshots'] for k in ('CPU', 'Memory', 'Storage'))
+
+
+def _fetch_detail(api, vm_id):
+    if getattr(api, 'deadline', float('inf')) - time.monotonic() < DETAIL_RESERVE:
+        return 'skipped', None
+    try:
+        return 'done', api.get('servers/' + str(vm_id))
+    except CollectionError:
+        return 'failed', None
+
+
+def _apply_detail(vm, payload, collected_at):
+    detail = payload.get('server') if isinstance(payload, dict) else None
+    if not isinstance(detail, dict) or str(detail.get('id')) != str(vm['id']):
+        vm['stats_detail_status'] = 'invalid detail identity'
+        return
+    stats = normalize_vm(detail)['stats']
+    if not valid_timestamp(stats.get('ts')):
+        added = False
+        for group, sample in untimed_samples(stats, 'detail', collected_at).items():
+            if group not in vm['metric_snapshots']:
+                vm['metric_snapshots'][group] = sample
+                added = True
+        vm['stats_detail_status'] = 'detail values without Morpheus timestamp selected' if added else 'invalid detail timestamp'
+        return
+    selected = False
+    for group, sample in vm_samples(stats, 'detail').items():
+        current = vm['metric_snapshots'].get(group)
+        if current is None or current['source'] == 'untimed' or sample_time(sample) >= sample_time(current):
+            vm['metric_snapshots'][group] = sample
+            selected = True
+    if vm_stats_score(stats) > vm_stats_score(vm['stats']):
+        # Replace the entire snapshot, including its original timestamp.
+        vm['stats'] = stats
+        vm['stats_source'] = 'detail'
+        vm['stats_detail_status'] = 'more complete snapshot selected'
+    else:
+        vm['stats_detail_status'] = 'valid metric samples selected' if selected else 'no more complete snapshot'
+
+
 def complete_vm_stats(api, vms):
-    """Try a bounded detail lookup, retaining each metric's own source/time."""
-    attempts = 0
+    """Use the rest of the budget for parallel detail lookups, oldest attempt first."""
+    collected_at = time.time()
     for vm in vms:
         vm['stats_source'] = 'list'
-        vm['metric_snapshots'] = vm_samples(vm.get('stats', {}), 'list')
-        if vm.get('powerState') != 'on' or all(k in vm['metric_snapshots'] for k in ('CPU', 'Memory', 'Storage')):
-            continue
-        # Leave time for the mandatory result and infrastructure collection.
-        remaining = getattr(api, 'deadline', float('inf')) - time.monotonic()
-        if attempts >= 10 or remaining < getattr(api, 'timeout', 20) + 10:
-            vm['stats_detail_status'] = 'lookup skipped (collection budget)'
-            continue
-        attempts += 1
-        try:
-            detail = api.get('servers/' + str(vm['id'])).get('server')
-            if not isinstance(detail, dict) or str(detail.get('id')) != str(vm['id']):
-                vm['stats_detail_status'] = 'invalid detail identity'
+        samples = vm_samples(vm.get('stats', {}), 'list')
+        for group, sample in untimed_samples(vm.get('stats', {}), 'list', collected_at).items():
+            samples.setdefault(group, sample)
+        vm['metric_snapshots'] = samples
+    cache = getattr(api, 'vm_stats_cache', None)
+    rotation = cache.read_rotation() if cache is not None else {}
+    candidates = sorted((vm for vm in vms if _needs_detail(vm)), key=lambda vm: rotation.get(str(vm['id']), 0))
+    if candidates:
+        with ThreadPoolExecutor(max_workers=DETAIL_WORKERS) as pool:
+            results = list(pool.map(lambda vm: _fetch_detail(api, vm['id']), candidates))
+        for vm, (outcome, payload) in zip(candidates, results):
+            if outcome == 'skipped':
+                vm['stats_detail_status'] = 'lookup skipped (collection budget)'
                 continue
-            stats = normalize_vm(detail)['stats']
-            timestamp = datetime.fromisoformat(str(stats.get('ts', '')).replace('Z', '+00:00'))
-            if timestamp.tzinfo is None or timestamp.timestamp() > time.time() + 300:
-                raise ValueError('missing timezone or future timestamp')
-            detail_samples = vm_samples(stats, 'detail')
-            selected = False
-            for group, sample in detail_samples.items():
-                current = vm['metric_snapshots'].get(group)
-                if current is None or sample_time(sample) >= sample_time(current):
-                    vm['metric_snapshots'][group] = sample
-                    selected = True
-            if vm_stats_score(stats) > vm_stats_score(vm['stats']):
-                # Replace the entire snapshot, including its original timestamp.
-                vm['stats'] = stats
-                vm['stats_source'] = 'detail'
-                vm['stats_detail_status'] = 'more complete snapshot selected'
+            rotation[str(vm['id'])] = collected_at
+            if outcome == 'failed':
+                vm['stats_detail_status'] = 'detail request failed'
             else:
-                vm['stats_detail_status'] = 'valid metric samples selected' if selected else 'no more complete snapshot'
-        except CollectionError:
-            vm['stats_detail_status'] = 'detail request failed'
-        except (ValueError, TypeError):
-            vm['stats_detail_status'] = 'invalid detail timestamp'
+                _apply_detail(vm, payload, collected_at)
+    if cache is not None:
+        visible = {str(vm['id']) for vm in vms}
+        cache.write_rotation({key: value for key, value in rotation.items() if key in visible})
 
 ID_HOST_PREFIX = 'morpheus-vm-'
 
@@ -441,6 +511,34 @@ class VMStatsCache(HardwareCache):
                     and all(valid_metric_stats(stats, group) for group, stats in groups.items()))
         return valid_vm_snapshot(data)  # Read existing 1.0.4 caches during upgrade.
 
+    def rotation_path(self):
+        return self.directory / 'detail_rotation.json'
+
+    def read_rotation(self):
+        try:
+            with self.rotation_path().open(encoding='utf-8') as f:
+                data = json.loads(f.read(2 * 1024 * 1024))
+            if isinstance(data, dict):
+                return {str(k): v for k, v in data.items() if str(k).isdecimal() and numeric(v)}
+        except (OSError, ValueError, TypeError):
+            pass
+        return {}
+
+    def write_rotation(self, data):
+        temporary = None
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=self.directory, delete=False) as f:
+                temporary = f.name
+                json.dump(data, f, ensure_ascii=True)
+            os.replace(temporary, self.rotation_path())
+        except (OSError, ValueError):
+            pass
+        finally:
+            if temporary:
+                try: os.unlink(temporary)
+                except OSError: pass
+
 def retain_vm_stats(api, vms):
     """Retain independent groups; never borrow another group's timestamp."""
     cache = getattr(api, 'vm_stats_cache', None)
@@ -462,11 +560,18 @@ def retain_vm_stats(api, vms):
             for group, stats in groups.items():
                 old = {'stats': stats, 'source': 'cache'}
                 current = samples.get(group)
-                if current is None or sample_time(old) > sample_time(current):
+                if current is None or (current['source'] != 'untimed' and sample_time(old) > sample_time(current)):
                     samples[group] = old
-        if samples and cache is not None:
-            cache.write(vm['id'], {'schema': 2, 'capacity': capacity,
-                                  'groups': {group: sample['stats'] for group, sample in samples.items()}})
+        else:
+            groups = {}
+        # Only timestamped samples are cached; values without a Morpheus timestamp
+        # must never gain an apparent age in a later run.
+        stored = {group: sample['stats'] for group, sample in samples.items() if sample['source'] != 'untimed'}
+        for group, sample in samples.items():
+            if sample['source'] == 'untimed' and group in groups:
+                stored[group] = groups[group]
+        if stored and cache is not None:
+            cache.write(vm['id'], {'schema': 2, 'capacity': capacity, 'groups': stored})
         sources = {sample['source'] for sample in samples.values()}
         if sources:
             vm['stats_source'] = next(iter(sources)) if len(sources) == 1 else 'mixed'
@@ -669,10 +774,11 @@ def collect(api, zone_id=None, name_mode='id', source_host='', skip_infrastructu
                 'ID %s, cloud %s' % (vm['id'], (vm.get('zone') or {}).get('name') or (vm.get('zone') or {}).get('id') or '?')
                 for vm in group))
             for name, group in sorted(duplicates.items())) + '; use unique ID mode or restrict the clouds for VM piggyback data')
-    complete_vm_stats(api, vms)
-    retain_vm_stats(api, vms)
     infrastructure = {} if skip_infrastructure else collect_infrastructure(api, clouds, zone_id, hardware_details)
     extensions = collect_extensions(api, vms, infrastructure, features) if features and any(features.values()) else {}
+    # Detail lookups are last: they may use whatever remains of the collection budget.
+    complete_vm_stats(api, vms)
+    retain_vm_stats(api, vms)
     return {'health': health, 'clouds': clouds, 'vms': vms, 'infrastructure': infrastructure, 'extensions': extensions, 'collected_at': time.time(), 'zone_id': zone_id,
             'vm_filter': vm_filter, 'warnings': warnings}
 

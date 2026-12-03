@@ -83,6 +83,14 @@ for option in ('--collect-snapshots', '--collect-volumes', '--collect-virtual-sw
     assert option in arguments
 assert '--prefix' not in arguments
 assert not [a for a in arguments if isinstance(a, str) and a.startswith('--vm-cloud')]
+minimal = list(module.special_agent_morpheus({'url': 'https://morpheus.example.com', 'token': Secret(1)},
+                                             HostConfig(name='morpheus-api')))[0].command_arguments
+assert '--collect-alarms' in minimal and '--collect-license' in minimal
+assert '--collect-snapshots' not in minimal and '--collect-volumes' not in minimal
+disabled = list(module.special_agent_morpheus({'url': 'https://morpheus.example.com', 'token': Secret(1),
+                                              'collect_alarms': False, 'collect_license': False},
+                                             HostConfig(name='morpheus-api')))[0].command_arguments
+assert '--collect-alarms' not in disabled and '--collect-license' not in disabled
 for mode in ('include', 'exclude'):
     filtered = list(module.special_agent_morpheus(dict(parameters, vm_clouds=(mode, ['VMware-Cloud', '7'])),
                                                   HostConfig(name='morpheus-api')))[0].command_arguments

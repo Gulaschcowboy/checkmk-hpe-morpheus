@@ -254,6 +254,72 @@ class Tests(unittest.TestCase):
         self.assertNotIn('usedMemory', vm['stats'])
         self.assertIn('cpuUsage', vm['stats'])
 
+    def test_detail_uses_remaining_budget_without_fixed_limit(self):
+        calls = []
+        def get(path):
+            calls.append(path)
+            return {'server': {'id': path.split('/')[-1], 'stats': {}}}
+        vms = [{'id': i, 'powerState': 'on', 'stats': {}} for i in range(20)]
+        agent.complete_vm_stats(types.SimpleNamespace(get=get), vms)
+        self.assertEqual(sorted(calls), sorted('servers/%d' % i for i in range(20)))
+        self.assertNotIn('budget', vms[-1]['stats_detail_status'])
+        calls.clear()
+        agent.complete_vm_stats(types.SimpleNamespace(get=get, deadline=agent.time.monotonic() + agent.DETAIL_RESERVE - 1), vms)
+        self.assertEqual(calls, [])
+        self.assertIn('budget', vms[-1]['stats_detail_status'])
+        calls.clear()
+        agent.complete_vm_stats(types.SimpleNamespace(get=get, deadline=agent.time.monotonic() + agent.DETAIL_RESERVE + 5), vms)
+        self.assertEqual(len(calls), 20)
+
+    def test_detail_rotation_prefers_least_recently_queried(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = agent.VMStatsCache(pathlib.Path(directory))
+            cache.write_rotation({'1': 100.0, '2': 50.0, '3': 200.0})
+            calls = []
+            def get(path):
+                calls.append(path)
+                return {'server': {'id': path.split('/')[-1], 'stats': {}}}
+            api = types.SimpleNamespace(get=get, vm_stats_cache=cache)
+            vms = [{'id': i, 'powerState': 'on', 'stats': {}} for i in (1, 2, 3, 4)]
+            with patch.object(agent, 'DETAIL_WORKERS', 1):
+                agent.complete_vm_stats(api, vms)
+            self.assertEqual(calls, ['servers/4', 'servers/2', 'servers/1', 'servers/3'])
+            rotation = cache.read_rotation()
+            self.assertEqual(set(rotation), {'1', '2', '3', '4'})
+            self.assertTrue(all(value > 200.0 for value in rotation.values()))
+
+    def test_list_values_without_timestamp_are_labelled(self):
+        vm = self.fresh_vm(); vm['stats'].pop('ts')
+        api = types.SimpleNamespace(get=lambda path: self.fail('no detail lookup expected'))
+        agent.complete_vm_stats(api, [vm])
+        sample = vm['metric_snapshots']['CPU']
+        self.assertEqual((sample['source'], sample['origin']), ('untimed', 'list'))
+        self.assertNotIn('ts', sample['stats'])
+        rows = list(checks.check_vm_metrics('CPU', {}, vm))
+        texts = [getattr(r, 'summary', '') for r in rows]
+        self.assertTrue(any('no Morpheus timestamp' in t and 'collection time' in t for t in texts))
+        self.assertTrue(any(r.args and r.args[0] == 'morpheus_vm_cpu_percent' for r in rows))
+
+    def test_untimed_values_are_never_cached(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = agent.VMStatsCache(pathlib.Path(directory))
+            vm = self.fresh_vm(); vm['stats'].pop('ts')
+            api = types.SimpleNamespace(get=lambda path: self.fail('no detail lookup expected'), vm_stats_cache=cache)
+            agent.complete_vm_stats(api, [vm])
+            agent.retain_vm_stats(api, [vm])
+            self.assertIsNone(cache.read(vm['id']))
+
+    def test_detail_invalid_timestamp_is_labelled_untimed(self):
+        for timestamp in (None, 'bad', '2026-10-29T10:00:00'):
+            vm = self.fresh_vm(); vm['stats'].pop('usedMemory')
+            stats = dict(FIXTURE['vms'][0]['stats'], ts=timestamp)
+            api = types.SimpleNamespace(get=lambda path: {'server': {'id': vm['id'], 'stats': stats}})
+            agent.complete_vm_stats(api, [vm])
+            self.assertNotIn('usedMemory', vm['stats'])
+            self.assertEqual(vm['stats_detail_status'], 'detail values without Morpheus timestamp selected')
+            memory = vm['metric_snapshots']['Memory']
+            self.assertEqual((memory['source'], memory['origin']), ('untimed', 'detail'))
+
     def test_stale_data_no_cpu_metric(self):
         vm = self.fresh_vm(); vm['stats']['ts'] = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
         rows = list(checks.check_vm_metrics('CPU', {}, vm))
