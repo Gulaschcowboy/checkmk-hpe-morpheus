@@ -140,8 +140,8 @@ class DatastoreLicenseRevisionTests(unittest.TestCase):
                                      'duration': 1.0, 'version': agent.VERSION,
                                      'revision': agent.BUILD_REVISION}))
         self.assertEqual(rows[0].summary, 'Collected 8 VMs, 1 clouds')
-        self.assertTrue(any('build revision: 2026-11-30' in getattr(row, 'notice', '') for row in rows))
-        self.assertEqual(agent.VERSION, '1.3.0-b8')
+        self.assertTrue(any('build revision: 2026-12-03' in getattr(row, 'notice', '') for row in rows))
+        self.assertEqual(agent.VERSION, '1.3.0-b9')
 
 
 if __name__ == '__main__':

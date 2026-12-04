@@ -26,8 +26,8 @@ from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHand
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from morpheus.lib.oauth import OAuthError, OAuthSession
 
-VERSION = '1.3.0-b8'
-BUILD_REVISION = '2026-11-30'
+VERSION = '1.3.0-b9'
+BUILD_REVISION = '2026-12-03'
 
 class CollectionError(Exception):
     pass
@@ -225,24 +225,36 @@ def unpaged(api, endpoint, key, **query):
 def collect_extensions(api, vms, infrastructure, features):
     """Opt-in endpoints; failures never erase the mandatory VM inventory."""
     result = {'features': features, 'errors': [], 'virtual_switches': []}
+    errors_lock = threading.Lock()
     def optional(endpoint, action):
         try:
             return {'success': True, 'data': action()}
         except CollectionError as exc:
-            result['errors'].append(str(exc))
-            return {'success': False, 'error': str(exc)}
+            message = str(exc)
         except (TypeError, ValueError, KeyError, AttributeError):
             message = endpoint + ': unexpected optional API schema'
+        with errors_lock:
             result['errors'].append(message)
-            return {'success': False, 'error': message}
+        return {'success': False, 'error': message}
     if features.get('snapshots'):
-        for index, vm in enumerate(vms):
+        def snapshots(vm):
+            # Same budget guard as VM detail lookups; skipped VMs stay visible as incomplete coverage.
+            if getattr(api, 'deadline', float('inf')) - time.monotonic() < DETAIL_RESERVE:
+                return {'success': False, 'error': SNAPSHOT_SKIPPED}
             endpoint = 'servers/' + str(vm['id']) + '/snapshots'
-            if index >= 100:
-                vm['snapshots'] = {'success': False, 'error': 'Snapshot collection limited to 100 VMs per run'}
-                if index == 100: result['errors'].append('Snapshot collection limited to 100 VMs per run')
-                continue
-            vm['snapshots'] = optional(endpoint, lambda endpoint=endpoint: [pick(x, ['id', 'name', 'status', 'state', 'snapshotCreated', 'dateCreated', 'maxStorage', 'forBackup']) for x in unpaged(api, endpoint, 'snapshots')])
+            return optional(endpoint, lambda: [pick(x, ['id', 'name', 'status', 'state', 'snapshotCreated', 'dateCreated', 'maxStorage', 'forBackup']) for x in unpaged(api, endpoint, 'snapshots')])
+        selected = vms[:SNAPSHOT_VM_LIMIT]
+        for vm in vms[SNAPSHOT_VM_LIMIT:]:
+            vm['snapshots'] = {'success': False, 'error': f'Snapshot collection limited to {SNAPSHOT_VM_LIMIT} VMs per run'}
+        if len(vms) > SNAPSHOT_VM_LIMIT:
+            result['errors'].append(f'Snapshot collection limited to {SNAPSHOT_VM_LIMIT} VMs per run')
+        if selected:
+            with ThreadPoolExecutor(max_workers=DETAIL_WORKERS) as pool:
+                for vm, value in zip(selected, pool.map(snapshots, selected)):
+                    vm['snapshots'] = value
+        skipped = sum(1 for vm in selected if vm['snapshots'].get('error') == SNAPSHOT_SKIPPED)
+        if skipped:
+            result['errors'].append(f'{SNAPSHOT_SKIPPED} for {skipped} VMs')
     if features.get('license'):
         def license_data():
             raw = api.get('license')
@@ -294,6 +306,8 @@ def vm_stats_score(stats):
 # Keep a small reserve for retaining samples and rendering the agent output.
 DETAIL_RESERVE = 5
 DETAIL_WORKERS = 4
+SNAPSHOT_VM_LIMIT = 100
+SNAPSHOT_SKIPPED = 'Snapshot lookup skipped (collection budget)'
 
 
 def valid_timestamp(value):
@@ -354,9 +368,9 @@ def _apply_detail(vm, payload, collected_at):
         # Replace the entire snapshot, including its original timestamp.
         vm['stats'] = stats
         vm['stats_source'] = 'detail'
-        vm['stats_detail_status'] = 'more complete snapshot selected'
+        vm['stats_detail_status'] = 'detail endpoint provided additional values'
     else:
-        vm['stats_detail_status'] = 'valid metric samples selected' if selected else 'no more complete snapshot'
+        vm['stats_detail_status'] = 'valid metric samples selected' if selected else 'detail endpoint provided no additional valid values'
 
 
 def complete_vm_stats(api, vms):
@@ -480,7 +494,18 @@ def vm_samples(stats, source):
 
 
 def sample_time(sample):
-    return datetime.fromisoformat(sample['stats']['ts'].replace('Z', '+00:00'))
+    # Untimed values (also when served from cache) only carry their collection time.
+    value = sample['stats']['ts'] if 'ts' in sample['stats'] else sample['collected_at']
+    return datetime.fromisoformat(value.replace('Z', '+00:00'))
+
+
+def valid_untimed_entries(entries):
+    return (isinstance(entries, dict) and not set(entries) - set(VM_METRIC_GROUPS)
+            and all(isinstance(entry, dict) and set(entry) == {'stats', 'collected_at'}
+                    and isinstance(entry['stats'], dict) and 'ts' not in entry['stats']
+                    and valid_timestamp(entry['collected_at'])
+                    and valid_metric_stats(dict(entry['stats'], ts=entry['collected_at']), group)
+                    for group, entry in entries.items()))
 
 def valid_vm_snapshot(data):
     if not isinstance(data, dict) or not isinstance(data.get('capacity'), dict):
@@ -506,8 +531,10 @@ class VMStatsCache(HardwareCache):
         if isinstance(data, dict) and data.get('schema') == 2:
             groups = data.get('groups')
             capacity = data.get('capacity')
+            untimed = data.get('untimed', {})
             return (isinstance(capacity, dict) and not set(capacity) - set(VM_CAPACITY_FIELDS)
-                    and isinstance(groups, dict) and bool(groups)
+                    and isinstance(groups, dict) and valid_untimed_entries(untimed)
+                    and bool(groups or untimed)
                     and not set(groups) - set(VM_METRIC_GROUPS)
                     and all(valid_metric_stats(stats, group) for group, stats in groups.items()))
         return valid_vm_snapshot(data)  # Read existing 1.0.4 caches during upgrade.
@@ -563,16 +590,28 @@ def retain_vm_stats(api, vms):
                 current = samples.get(group)
                 if current is None or (current['source'] != 'untimed' and sample_time(old) > sample_time(current)):
                     samples[group] = old
+            # Values without a Morpheus timestamp only fill gaps. They keep the time
+            # of their original collection, so their age keeps growing transparently.
+            for group, entry in (previous.get('untimed', {}) if previous.get('schema') == 2 else {}).items():
+                old = {'stats': entry['stats'], 'source': 'cache', 'origin': 'untimed', 'collected_at': entry['collected_at']}
+                current = samples.get(group)
+                if current is None or (current['source'] == 'cache' and sample_time(old) > sample_time(current)):
+                    samples[group] = old
         else:
             groups = {}
-        # Only timestamped samples are cached; values without a Morpheus timestamp
-        # must never gain an apparent age in a later run.
-        stored = {group: sample['stats'] for group, sample in samples.items() if sample['source'] != 'untimed'}
+        stored = {group: sample['stats'] for group, sample in samples.items()
+                  if sample['source'] != 'untimed' and sample.get('origin') != 'untimed'}
+        untimed = {group: {'stats': sample['stats'], 'collected_at': sample['collected_at']}
+                   for group, sample in samples.items()
+                   if sample['source'] == 'untimed' or sample.get('origin') == 'untimed'}
         for group, sample in samples.items():
             if sample['source'] == 'untimed' and group in groups:
                 stored[group] = groups[group]
-        if stored and cache is not None:
-            cache.write(vm['id'], {'schema': 2, 'capacity': capacity, 'groups': stored})
+        if (stored or untimed) and cache is not None:
+            data = {'schema': 2, 'capacity': capacity, 'groups': stored}
+            if untimed:
+                data['untimed'] = untimed
+            cache.write(vm['id'], data)
         sources = {sample['source'] for sample in samples.values()}
         if sources:
             vm['stats_source'] = next(iter(sources)) if len(sources) == 1 else 'mixed'

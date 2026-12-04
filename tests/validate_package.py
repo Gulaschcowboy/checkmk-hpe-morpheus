@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.3.0-b8'
+VERSION = '1.3.0-b9'
 
 
 def main():
@@ -44,7 +44,7 @@ def main():
                 if name.suffix == '.py' or name.name == 'agent_morpheus':
                     ast.parse(payload, filename=member.name)
     print('Package integrity: 11 files match source, manifests agree, paths and modes valid')
-    print('Version contract: 1.3.0-b8; minimum 2.4.0; Until Version 3.1.0 (exclusive)')
+    print('Version contract: 1.3.0-b9; minimum 2.4.0; Until Version 3.1.0 (exclusive)')
     print('SHA256:', hashlib.sha256(content).hexdigest())
 
 

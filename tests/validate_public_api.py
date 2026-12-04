@@ -206,6 +206,7 @@ for meter in defined_perfometers.values():
 assert 'morpheus_vm_cpu_percent' in defined_perfometers
 assert 'morpheus_vm_memory_percent' in defined_perfometers
 assert 'morpheus_vm_storage' in defined_perfometers
+assert defined_perfometers['morpheus_vm_storage'].segments == ['morpheus_vm_storage_percent']
 assert defined_metrics['morpheus_vm_cpu_percent'].unit.notation.symbol == '%'
 assert defined_metrics['morpheus_data_age'].unit.notation.symbol == 's'
 storage = defined_graphs['morpheus_vm_storage']

@@ -238,12 +238,21 @@ def check_vm_metrics(item, params, section):
                      summary='VM power: ' + status_text(section.get('powerState')) + '; metrics unavailable while power is not confirmed on')
         return
     snapshots = section.get('metric_snapshots')
+    if isinstance(snapshots, dict) and item not in snapshots:
+        detail = section.get('stats_detail_status')
+        yield Result(state=State.UNKNOWN, summary='No valid ' + item + ' values from the Morpheus API yet and no previous sample available'
+                     + ('; VM detail lookup: ' + str(detail) if detail else ''))
+        return
     sample = snapshots.get(item, {}) if isinstance(snapshots, dict) else {
         'stats': section.get('stats', {}), 'source': section.get('stats_source')}
     stats = sample.get('stats', {})
     source = sample.get('source')
     timestamp = stats.get('ts')
-    if source == 'untimed':
+    if source == 'cache' and sample.get('origin') == 'untimed':
+        timestamp = sample.get('collected_at')
+        yield Result(state=State.OK, summary='Statistics source: last ' + item + ' values without Morpheus timestamp '
+                     '(current API metric missing or invalid); age refers to their collection time')
+    elif source == 'untimed':
         # No Morpheus timestamp: the age shown is the time since collection, not since measurement.
         timestamp = sample.get('collected_at')
         origin = 'VM detail endpoint' if sample.get('origin') == 'detail' else 'VM list'
@@ -251,7 +260,7 @@ def check_vm_metrics(item, params, section):
     elapsed = age(timestamp)
     if source == 'detail':
         yield Result(state=State.OK, summary='Statistics source: VM detail endpoint')
-    elif source == 'cache':
+    elif source == 'cache' and sample.get('origin') != 'untimed':
         yield Result(state=State.OK, summary='Statistics source: last valid ' + item + ' sample (current API metric missing, invalid or older)')
     age_warn, age_crit = params.get('age_warn', 900), params.get('age_crit', 1800)
     if source == 'cache':
@@ -289,8 +298,15 @@ def check_vm_metrics(item, params, section):
         yield Metric('morpheus_vm_' + suffix.lower() + '_max_mib', total / 1048576)
         if item == 'Memory':
             yield from percent(100 * used / total, 'morpheus_vm_memory_percent', 'Memory reported by API', warn, crit)
+        elif used > total:
+            # usedStorage comes from the guest agent and covers all guest filesystems;
+            # maxStorage only covers Morpheus-managed volumes. No ratio is meaningful here.
+            yield Result(state=State.OK, summary=f'API storage: {used / 1073741824:.2f} GiB used, {total / 1073741824:.2f} GiB Morpheus-managed capacity (not individual guest filesystems)')
+            yield Result(state=State.OK, summary='API usage (guest agent, all guest filesystems) exceeds Morpheus-managed capacity; '
+                         'volumes outside Morpheus are counted in usage only, no utilization percentage')
         else:
             yield Result(state=State.OK, summary=f'API storage: {used / 1073741824:.2f} GiB used, {total / 1073741824:.2f} GiB capacity (not individual guest filesystems)')
+            yield Metric('morpheus_vm_storage_percent', 100 * used / total, boundaries=(0, 100))
 
 check_plugin_morpheus_vm_metrics = CheckPlugin(name='morpheus_vm_metrics', service_name='Morpheus VM %s',
     sections=['morpheus_vm'], discovery_function=discover_vm_metrics, check_function=check_vm_metrics,

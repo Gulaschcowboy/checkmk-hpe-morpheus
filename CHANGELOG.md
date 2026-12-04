@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0-b9 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
+
+- VM statistics: values without a Morpheus timestamp are now kept in the metric cache together with their collection time. When the API omits CPU, memory or storage in a later run, the cached value is shown (labelled "without Morpheus timestamp … age refers to their collection time") and ages normally against the age levels. This removes the flapping UNKNOWN "Missing/invalid data timestamp". If no value and no previous sample exist, the service is UNKNOWN with an explicit message and the VM detail lookup result.
+- VM storage: Morpheus `usedStorage` (guest agent, all guest filesystems) can exceed `maxStorage` (Morpheus-managed volumes only). In that case the service stays OK, shows both values and a hint, and reports no utilization percentage or percent levels. Otherwise a new metric *Storage utilization* (`morpheus_vm_storage_percent`) is written; the perfometer now uses it and stays within 0–100 %.
+- VM statistics: the detail lookup status reads "detail endpoint provided no additional valid values" / "detail endpoint provided additional values" instead of "no more complete snapshot" / "more complete snapshot selected".
+- Snapshots: per-VM snapshot requests run in parallel (4 workers) and respect the collection budget (5 s reserve). VMs not reached are reported as "Snapshot lookup skipped (collection budget)". The limit of 100 VMs per run is unchanged.
+
 ## 1.3.0-b8 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
 
 - Fork attribution: MKP author is now Alex Wilms; the package description and README name Pawel Wladzinski as original author and link the fork repository (https://github.com/Gulaschcowboy/checkmk-morpheus). Original copyright notices are retained (COPYRIGHT and source headers); fork copyright lines were added. No functional changes.

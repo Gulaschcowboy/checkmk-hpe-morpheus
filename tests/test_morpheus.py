@@ -314,14 +314,78 @@ class Tests(unittest.TestCase):
         self.assertTrue(any('no Morpheus timestamp' in t and 'collection time' in t for t in texts))
         self.assertTrue(any(r.args and r.args[0] == 'morpheus_vm_cpu_percent' for r in rows))
 
-    def test_untimed_values_are_never_cached(self):
+    def test_untimed_values_are_cached_with_their_collection_time(self):
         with tempfile.TemporaryDirectory() as directory:
             cache = agent.VMStatsCache(pathlib.Path(directory))
             vm = self.fresh_vm(); vm['stats'].pop('ts')
             api = types.SimpleNamespace(get=lambda path: self.fail('no detail lookup expected'), vm_stats_cache=cache)
             agent.complete_vm_stats(api, [vm])
             agent.retain_vm_stats(api, [vm])
-            self.assertIsNone(cache.read(vm['id']))
+            stored = cache.read(vm['id'])
+            self.assertEqual(stored['groups'], {})
+            collected_at = vm['metric_snapshots']['CPU']['collected_at']
+            self.assertEqual(stored['untimed']['CPU']['collected_at'], collected_at)
+            self.assertNotIn('ts', stored['untimed']['CPU']['stats'])
+            # Next run: the API omits the metric; the old untimed value fills the gap
+            # and keeps its original collection time.
+            later = self.fresh_vm(); later['stats'] = {k: v for k, v in later['stats'].items() if k in ('maxMemory', 'maxStorage')}
+            later['powerState'] = 'on'
+            api_later = types.SimpleNamespace(get=lambda path: {'server': {'id': later['id'], 'stats': {}}}, vm_stats_cache=cache)
+            agent.complete_vm_stats(api_later, [later])
+            agent.retain_vm_stats(api_later, [later])
+            sample = later['metric_snapshots']['CPU']
+            self.assertEqual((sample['source'], sample['origin'], sample['collected_at']), ('cache', 'untimed', collected_at))
+            rows = list(checks.check_vm_metrics('CPU', {}, later))
+            texts = [getattr(r, 'summary', '') for r in rows]
+            self.assertTrue(any('without Morpheus timestamp' in t and 'collection time' in t for t in texts))
+            self.assertFalse(any(getattr(r, 'state', None) == State.UNKNOWN for r in rows))
+
+    def test_missing_group_without_baseline_is_explicit(self):
+        vm = self.fresh_vm(); vm['stats'].pop('usedMemory')
+        api = types.SimpleNamespace(get=lambda path: {'server': {'id': vm['id'], 'stats': {}}})
+        agent.complete_vm_stats(api, [vm])
+        rows = list(checks.check_vm_metrics('Memory', {}, vm))
+        texts = ' '.join(getattr(r, 'summary', '') for r in rows)
+        self.assertIn('no previous sample', texts)
+        self.assertNotIn('Missing/invalid data timestamp', texts)
+
+    def test_snapshots_are_collected_in_parallel_with_limit_and_budget(self):
+        import threading, time as _time
+        active = []; peak = [0]; lock = threading.Lock()
+        def get(path, **query):
+            with lock:
+                active.append(path); peak[0] = max(peak[0], len(active))
+            _time.sleep(0.02)
+            with lock:
+                active.remove(path)
+            if path == 'servers/3/snapshots':
+                raise agent.CollectionError('servers/3/snapshots: HTTP 500')
+            return {'snapshots': [{'id': 1, 'name': 's', 'secret': 'x'}]}
+        vms = [{'id': i} for i in range(1, 103)]
+        api = types.SimpleNamespace(get=get)
+        result = agent.collect_extensions(api, vms, {}, {'snapshots': True})
+        self.assertGreater(peak[0], 1)
+        self.assertEqual(vms[0]['snapshots'], {'success': True, 'data': [{'id': 1, 'name': 's'}]})
+        self.assertFalse(vms[2]['snapshots']['success'])
+        self.assertIn('limited to 100', vms[100]['snapshots']['error'])
+        self.assertIn('servers/3/snapshots: HTTP 500', result['errors'])
+        self.assertIn('Snapshot collection limited to 100 VMs per run', result['errors'])
+        vms = [{'id': i} for i in range(1, 4)]
+        api = types.SimpleNamespace(get=lambda *a, **k: self.fail('budget exhausted'), deadline=_time.monotonic())
+        result = agent.collect_extensions(api, vms, {}, {'snapshots': True})
+        self.assertTrue(all(vm['snapshots']['error'] == agent.SNAPSHOT_SKIPPED for vm in vms))
+        self.assertIn(agent.SNAPSHOT_SKIPPED + ' for 3 VMs', result['errors'])
+
+    def test_storage_usage_above_capacity_has_no_percentage(self):
+        vm = self.fresh_vm(); vm['stats']['usedStorage'] = 10 * vm['stats']['maxStorage']
+        rows = list(checks.check_vm_metrics('Storage', {}, vm))
+        self.assertFalse(any(r.args and r.args[0] == 'morpheus_vm_storage_percent' for r in rows))
+        self.assertTrue(any('no utilization percentage' in getattr(r, 'summary', '') for r in rows))
+        self.assertTrue(all(getattr(r, 'state', State.OK) == State.OK for r in rows))
+        vm['stats']['usedStorage'] = vm['stats']['maxStorage'] // 2
+        rows = list(checks.check_vm_metrics('Storage', {}, vm))
+        percent = [r for r in rows if r.args and r.args[0] == 'morpheus_vm_storage_percent']
+        self.assertEqual(len(percent), 1)
 
     def test_detail_invalid_timestamp_is_labelled_untimed(self):
         for timestamp in (None, 'bad', '2026-10-29T10:00:00'):

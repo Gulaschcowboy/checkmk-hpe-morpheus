@@ -49,6 +49,7 @@ for _name, _title, _notation, _color in (
     ('morpheus_vm_memory_max_mib', 'VM memory capacity', DecimalNotation('MiB'), Color.BLUE),
     ('morpheus_vm_storage_used_mib', 'VM used storage reported by API', DecimalNotation('MiB'), Color.ORANGE),
     ('morpheus_vm_storage_max_mib', 'VM storage capacity reported by API', DecimalNotation('MiB'), Color.BLUE),
+    ('morpheus_vm_storage_percent', 'VM storage utilization reported by API', DecimalNotation('%'), Color.ORANGE),
     ('morpheus_process_cpu', 'Morpheus process CPU', DecimalNotation('%'), Color.BLUE),
     ('morpheus_system_cpu', 'Appliance system CPU', DecimalNotation('%'), Color.ORANGE),
     ('morpheus_jvm_percent', 'JVM heap utilization', DecimalNotation('%'), Color.GREEN),
@@ -73,6 +74,7 @@ def _bytes_from_mib(name, title, color):
 for _name, _title, _metric, _bounded in (
     ('morpheus_vm_cpu', 'VM CPU reported by API', 'morpheus_vm_cpu_percent', False),
     ('morpheus_vm_memory_01_utilization', 'VM memory utilization', 'morpheus_vm_memory_percent', True),
+    ('morpheus_vm_storage_utilization', 'VM storage utilization reported by API', 'morpheus_vm_storage_percent', True),
     ('morpheus_datastore_utilization', 'Datastore utilization', 'morpheus_datastore_used_percent', True),
     ('morpheus_hypervisor_cpu', 'Hypervisor CPU usage', 'morpheus_hypervisor_cpu', True),
     ('morpheus_hypervisor_memory_utilization', 'Hypervisor memory utilization', 'morpheus_hypervisor_memory', True),
@@ -126,11 +128,10 @@ for _metric in ('morpheus_vm_cpu_percent', 'morpheus_vm_memory_percent',
         focus_range=FocusRange(Closed(0), Open(100) if _metric == 'morpheus_vm_cpu_percent' else Closed(100)),
         segments=[_metric])
 
-perfometer_morpheus_vm_storage = Perfometer(name='morpheus_vm_storage', focus_range=FocusRange(Closed(0), Open(100)), segments=[
-    Product(Title('API storage utilization'), Unit(DecimalNotation('%')), Color.ORANGE, [
-        Fraction(Title('API storage ratio'), Unit(DecimalNotation('')), Color.ORANGE,
-            dividend='morpheus_vm_storage_used_mib', divisor='morpheus_vm_storage_max_mib'),
-        Constant(Title('Percent'), Unit(DecimalNotation('')), Color.ORANGE, 100)])])
+# Percent metric is only emitted while usage fits the Morpheus-managed capacity;
+# usage beyond it (unmanaged guest volumes) must not render as >100% utilization.
+perfometer_morpheus_vm_storage = Perfometer(name='morpheus_vm_storage', focus_range=FocusRange(Closed(0), Closed(100)),
+    segments=['morpheus_vm_storage_percent'])
 
 
 for _name, _title, _notation, _color in (
