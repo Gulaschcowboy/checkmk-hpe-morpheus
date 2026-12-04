@@ -43,7 +43,7 @@ class VMCacheTests(unittest.TestCase):
         for item in ('CPU', 'Memory', 'Storage'):
             rows = list(checks.check_vm_metrics(item, {}, partial))
             self.assertFalse(any(getattr(r, 'state', None) == State.UNKNOWN for r in rows))
-            self.assertTrue(any('last valid ' + item in getattr(r, 'summary', '') for r in rows))
+            self.assertTrue(any('last valid ' + item in getattr(r, 'notice', '') for r in rows))
         latest = copy.deepcopy(self.vm)
         latest.pop('metric_snapshots', None)
         latest['stats']['ts'] = datetime.now(timezone.utc).isoformat()

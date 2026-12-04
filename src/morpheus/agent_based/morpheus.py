@@ -4,7 +4,7 @@
 import json
 import math
 from datetime import datetime, timezone
-from cmk.agent_based.v2 import AgentSection, CheckPlugin, Service, Result, State, Metric
+from cmk.agent_based.v2 import AgentSection, CheckPlugin, Service, Result, State, Metric, check_levels, render
 from cmk_addons.plugins.morpheus.lib.status import (
     operational_state, power_state, status_key, status_text,
 )
@@ -36,16 +36,24 @@ def age(value):
         return None
 
 
-def freshness(value, warn, crit):
+def freshness(value, warn, crit, hint=None):
+    """Data age like the built-in VMware checks: details only while OK, summary on WARN/CRIT.
+
+    ``hint`` is a short reason (e.g. the value source) appended to the summary when the
+    age is not OK, so a high age is explained without opening the details.
+    """
     elapsed = age(value)
     if elapsed is None:
         yield Result(state=State.UNKNOWN, summary='Missing/invalid data timestamp')
     elif elapsed < -300:
         yield Result(state=State.UNKNOWN, summary='Data timestamp is in the future; check clocks')
     else:
-        state = State.CRIT if elapsed >= crit else State.WARN if elapsed >= warn else State.OK
-        yield Result(state=state, summary=f'Data age: {max(0, elapsed):.0f} s')
-        yield Metric('morpheus_data_age', max(0, elapsed), levels=(warn, crit))
+        results = list(check_levels(max(0, elapsed), levels_upper=('fixed', (warn, crit)),
+                                    metric_name='morpheus_data_age', label='Data age',
+                                    render_func=render.timespan, notice_only=True))
+        yield from results
+        if hint and any(isinstance(r, Result) and r.state != State.OK for r in results):
+            yield Result(state=State.OK, summary=hint)
 
 
 def status_result(obj, good):
@@ -61,9 +69,8 @@ def percent(value, name, label, warn=90.0, crit=95.0, upper=100):
     if not number(value) or value < 0 or (upper is not None and value > upper):
         yield Result(state=State.UNKNOWN, summary=label + ': missing/out-of-range value')
         return
-    state = State.CRIT if value >= crit else State.WARN if value >= warn else State.OK
-    yield Result(state=state, summary=f'{label}: {value:.2f}%')
-    yield Metric(name, value, levels=(warn, crit), boundaries=(0, upper))
+    yield from check_levels(value, levels_upper=('fixed', (warn, crit)), metric_name=name, label=label,
+                            render_func=render.percent, boundaries=(0, upper))
 
 
 def discover_single(section):
@@ -139,7 +146,9 @@ def discover_platform(section):
 def check_platform(item, params, section):
     if item == 'Application':
         state = State.OK if section.get('success') is True and section.get('setupNeeded') is False else State.CRIT
-        yield Result(state=state, summary=f"Version {section.get('buildVersion', 'unknown')}; success={section.get('success')}; setupNeeded={section.get('setupNeeded')}")
+        yield Result(state=State.OK, summary=f"Version {section.get('buildVersion', 'unknown')}")
+        flags = f"success: {section.get('success')}, setup needed: {section.get('setupNeeded')}"
+        yield Result(state=state, summary=flags) if state != State.OK else Result(state=State.OK, notice=flags)
         yield from freshness(section.get('date'), params.get('age_warn', 900), params.get('age_crit', 1800))
         return
     component = section.get(item)
@@ -248,43 +257,65 @@ def check_vm_metrics(item, params, section):
     stats = sample.get('stats', {})
     source = sample.get('source')
     timestamp = stats.get('ts')
+    # Value source: always in the details; on WARN/CRIT data age a short form joins the summary.
+    hint = None
     if source == 'cache' and sample.get('origin') == 'untimed':
         timestamp = sample.get('collected_at')
-        yield Result(state=State.OK, summary='Statistics source: last ' + item + ' values without Morpheus timestamp '
-                     '(current API metric missing or invalid); age refers to their collection time')
+        origin_note = ('Statistics source: last ' + item + ' values without Morpheus timestamp '
+                       '(current API metric missing or invalid); age refers to their collection time')
+        hint = 'last value without Morpheus timestamp'
     elif source == 'untimed':
         # No Morpheus timestamp: the age shown is the time since collection, not since measurement.
         timestamp = sample.get('collected_at')
         origin = 'VM detail endpoint' if sample.get('origin') == 'detail' else 'VM list'
-        yield Result(state=State.OK, summary='Statistics source: ' + origin + ', no Morpheus timestamp; age refers to collection time')
+        origin_note = 'Statistics source: ' + origin + ', no Morpheus timestamp; age refers to collection time'
+        hint = 'no Morpheus timestamp'
+    elif source == 'detail':
+        origin_note = 'Statistics source: VM detail endpoint'
+    elif source == 'cache':
+        origin_note = 'Statistics source: last valid ' + item + ' sample (current API metric missing, invalid or older)'
+        hint = 'last valid value'
+    else:
+        origin_note = 'Statistics source: VM list'
     elapsed = age(timestamp)
-    if source == 'detail':
-        yield Result(state=State.OK, summary='Statistics source: VM detail endpoint')
-    elif source == 'cache' and sample.get('origin') != 'untimed':
-        yield Result(state=State.OK, summary='Statistics source: last valid ' + item + ' sample (current API metric missing, invalid or older)')
     age_warn, age_crit = params.get('age_warn', 900), params.get('age_crit', 1800)
     # Morpheus itself refreshes VM statistics only every few minutes, so cached values use the
     # normal age levels by default. Explicit cache age levels from a rule still tighten them.
     if source == 'cache':
         age_warn = min(age_warn, params.get('cache_age_warn', age_warn))
         age_crit = min(age_crit, params.get('cache_age_crit', age_crit))
-    yield from freshness(timestamp, age_warn, age_crit)
     if elapsed is None or elapsed >= age_crit or elapsed < -300:
+        # Values too old (or not datable): report the age only, no value and no value metrics.
+        yield from freshness(timestamp, age_warn, age_crit, hint)
+        yield Result(state=State.OK, summary='no current values')
+        yield Result(state=State.OK, notice=origin_note)
         return
+    yield from vm_metric_values(item, params, section, stats)
+    yield Result(state=State.OK, notice=origin_note)
+    yield from freshness(timestamp, age_warn, age_crit, hint)
+
+
+def gib(value):
+    return f'{value / 1073741824:.2f} GiB'
+
+
+def vm_metric_values(item, params, section, stats):
     warn, crit = params.get('warn', 90.0), params.get('crit', 95.0)
     if item == 'Disk IO':
         read, write = stats.get('readIOPS'), stats.get('writeIOPS')
         if not all(number(v) and v >= 0 for v in (read, write)):
             yield Result(state=State.UNKNOWN, summary='Missing/invalid read/write IOPS'); return
-        yield Result(state=State.OK, summary=f'API disk IO: read {read:.2f} IOPS, write {write:.2f} IOPS')
+        yield Result(state=State.OK, summary=f'Read: {read:.2f} IOPS, Write: {write:.2f} IOPS')
+        yield Result(state=State.OK, notice='Values as reported by the Morpheus API')
         yield Metric('morpheus_vm_read_iops', read)
         yield Metric('morpheus_vm_write_iops', write)
     elif item == 'CPU':
         # Preserve provider-reported CPU; some sources aggregate across cores.
         # Do not silently divide only values above 100 or clamp the reading.
-        yield from percent(stats.get('cpuUsage'), 'morpheus_vm_cpu_percent', 'CPU reported by API', warn, crit, upper=None)
+        yield from percent(stats.get('cpuUsage'), 'morpheus_vm_cpu_percent', 'Usage', warn, crit, upper=None)
+        yield Result(state=State.OK, notice='CPU usage as reported by the Morpheus API')
         if number(stats.get('cpuUsage')) and stats['cpuUsage'] > 100:
-            yield Result(state=State.OK, summary='API CPU scale exceeds 100%; value is not normalized by vCPU count')
+            yield Result(state=State.OK, notice='API CPU scale exceeds 100%; value is not normalized by vCPU count')
     else:
         suffix = 'Memory' if item == 'Memory' else 'Storage'
         used, total = stats.get('used' + suffix), stats.get('max' + suffix)
@@ -299,15 +330,19 @@ def check_vm_metrics(item, params, section):
         yield Metric('morpheus_vm_' + suffix.lower() + '_used_mib', used / 1048576)
         yield Metric('morpheus_vm_' + suffix.lower() + '_max_mib', total / 1048576)
         if item == 'Memory':
-            yield from percent(100 * used / total, 'morpheus_vm_memory_percent', 'Memory reported by API', warn, crit)
+            yield from percent(100 * used / total, 'morpheus_vm_memory_percent', 'Used', warn, crit)
+            yield Result(state=State.OK, summary=f'{gib(used)} of {gib(total)}')
+            yield Result(state=State.OK, notice='Memory usage as reported by the Morpheus API')
         elif used > total:
             # usedStorage comes from the guest agent and covers all guest filesystems;
             # maxStorage only covers Morpheus-managed volumes. No ratio is meaningful here.
-            yield Result(state=State.OK, summary=f'API storage: {used / 1073741824:.2f} GiB used, {total / 1073741824:.2f} GiB Morpheus-managed capacity (not individual guest filesystems)')
-            yield Result(state=State.OK, summary='API usage (guest agent, all guest filesystems) exceeds Morpheus-managed capacity; '
-                         'volumes outside Morpheus are counted in usage only, no utilization percentage')
+            yield Result(state=State.OK, summary=f'{gib(used)} used, {gib(total)} Morpheus-managed capacity')
+            yield Result(state=State.OK, notice='API usage (guest agent, all guest filesystems) exceeds Morpheus-managed capacity; '
+                         'volumes outside Morpheus are counted in usage only, no utilization percentage. '
+                         'Values do not describe individual guest filesystems.')
         else:
-            yield Result(state=State.OK, summary=f'API storage: {used / 1073741824:.2f} GiB used, {total / 1073741824:.2f} GiB capacity (not individual guest filesystems)')
+            yield Result(state=State.OK, summary=f'Used: {render.percent(100 * used / total)}, {gib(used)} of {gib(total)}')
+            yield Result(state=State.OK, notice='Storage as reported by the Morpheus API; values do not describe individual guest filesystems')
             yield Metric('morpheus_vm_storage_percent', 100 * used / total, boundaries=(0, 100))
 
 check_plugin_morpheus_vm_metrics = CheckPlugin(name='morpheus_vm_metrics', service_name='Morpheus VM %s',

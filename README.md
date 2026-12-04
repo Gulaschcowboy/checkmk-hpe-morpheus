@@ -40,7 +40,7 @@ This is an independent community integration maintained by the author. It is not
 - VM power overview with VM names in Details and one power service per VM on the source host.
 - VM state, expected power, guest-agent status, CPU, RAM, API storage and conditional read/write disk IOPS through piggyback.
 - Optional snapshot count/age/size, scoped snapshot overview, API volumes, health alarms, license expiration/capacity and virtual-switch/uplink configuration.
-- Named metrics, units, primary utilization/capacity graphs and Perf-O-Meters; data age stays auxiliary.
+- Named metrics, units, primary utilization/capacity graphs and Perf-O-Meters; data age stays auxiliary: like the built-in VMware checks it is shown in days/hours/minutes in the details while OK and joins the summary only on WARN/CRIT.
 - Optional automatic OAuth renewal, persistent rotated credentials and an authentication health service.
 
 Infrastructure service names use object names. Duplicate names are qualified by cloud and IDs as necessary; IDs also remain in service details. Release 1.2.0 preserves existing service, host, metric and rule names. Upgrading from before 1.0.3 requires rediscovery because that older release changed infrastructure naming.

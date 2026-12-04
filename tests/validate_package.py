@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.3.0-b10'
+VERSION = '1.3.0-b11'
 
 
 def main():

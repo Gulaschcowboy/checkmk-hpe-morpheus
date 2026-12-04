@@ -6,7 +6,7 @@ import json
 import math
 import re
 from datetime import datetime, timezone
-from cmk.agent_based.v2 import AgentSection, CheckPlugin, Service, Result, State, Metric
+from cmk.agent_based.v2 import AgentSection, CheckPlugin, Service, Result, State, Metric, check_levels, render
 from cmk_addons.plugins.morpheus.lib.status import (
     host_blocked, host_status_state, in_maintenance, membership_state,
     operational_state, planned_offline, power_state, status_text,
@@ -65,9 +65,20 @@ def age_results(timestamp, params, known_failure=False):
         yield Result(state=State.WARN if known_failure else State.UNKNOWN, summary='Missing/invalid/future source timestamp')
         return
     warn, crit = params.get('age_warn', 900), params.get('age_crit', 1800)
-    yield Result(state=State.CRIT if elapsed >= crit else State.WARN if elapsed >= warn else State.OK,
-                 summary=f'Source data age: {max(0, elapsed):.0f} s')
-    yield Metric('morpheus_data_age', max(0, elapsed), levels=(warn, crit))
+    # Like the built-in VMware checks: the age is a detail while OK and joins the summary on WARN/CRIT.
+    yield from check_levels(max(0, elapsed), levels_upper=('fixed', (warn, crit)), metric_name='morpheus_data_age',
+                            label='Data age', render_func=render.timespan, notice_only=True)
+
+
+def with_age(values, timestamp, params):
+    """Current values first, data age last; stale data shows the age and no values at all."""
+    if not fresh(timestamp, params):
+        yield from age_results(timestamp, params)
+        if age(timestamp) is not None and age(timestamp) >= -300:
+            yield Result(state=State.OK, summary='no current values')
+        return
+    yield from values
+    yield from age_results(timestamp, params)
 
 
 def fresh(timestamp, params):
@@ -80,9 +91,8 @@ def usage(value, metric, label, params, default_warn=90, default_crit=95):
         yield Result(state=State.UNKNOWN, summary=label + ': missing or invalid value')
         return
     warn, crit = params.get('warn', default_warn), params.get('crit', default_crit)
-    yield Result(state=State.CRIT if value >= crit else State.WARN if value >= warn else State.OK,
-                 summary=f'{label}: {value:.2f}%')
-    yield Metric(metric, value, levels=(warn, crit), boundaries=(0, 100))
+    yield from check_levels(value, levels_upper=('fixed', (warn, crit)), metric_name=metric, label=label,
+                            render_func=render.percent, boundaries=(0, 100))
 
 
 def discover_collection(section):
@@ -183,8 +193,10 @@ def check_datastore_usage(item, params, section):
     yield object_identity(ds)
     if ds.get('online') is False:
         yield Result(state=State.CRIT, summary='Datastore offline; capacity unavailable'); return
-    yield from age_results(ds.get('sync_timestamp'), params)
-    if not fresh(ds.get('sync_timestamp'), params): return
+    yield from with_age(datastore_usage_values(ds, params), ds.get('sync_timestamp'), params)
+
+
+def datastore_usage_values(ds, params):
     total, free = ds.get('storageSize'), ds.get('freeSpace')
     if not num(total) or total <= 0 or not num(free) or free < 0 or free > total:
         yield Result(state=State.UNKNOWN, summary='Missing or inconsistent capacity/free space; no fabricated usage percentage')
@@ -192,7 +204,8 @@ def check_datastore_usage(item, params, section):
         return
     used = total - free
     yield from usage(100 * used / total, 'morpheus_datastore_used_percent', 'Used', params, 80, 90)
-    yield Result(state=State.OK, summary=f'Used {used / 2**30:.2f} GiB, free {free / 2**30:.2f} GiB, total {total / 2**30:.2f} GiB; capacity source: {ds.get("capacity_source")}')
+    yield Result(state=State.OK, summary=f'{used / 2**30:.2f} GiB of {total / 2**30:.2f} GiB, free: {free / 2**30:.2f} GiB')
+    yield Result(state=State.OK, notice=f'Capacity source: {ds.get("capacity_source")}')
     for metric, value in [('used', used), ('free', free), ('size', total)]:
         yield Metric('morpheus_datastore_' + metric + '_bytes', value)
 
@@ -210,8 +223,10 @@ def check_multipath(item, params, section):
     yield Result(state=State.OK, notice='Datastore-level API counters; not a per-hypervisor path verification')
     if ds.get('online') is False:
         yield Result(state=State.CRIT, summary='Datastore offline; multipath readings not evaluated'); return
-    yield from age_results(ds.get('sync_timestamp'), params)
-    if not fresh(ds.get('sync_timestamp'), params): return
+    yield from with_age(multipath_values(ds, params), ds.get('sync_timestamp'), params)
+
+
+def multipath_values(ds, params):
     p = ds.get('multipath', {})
     path_status = state(p.get('multipathState'))
     failed_state = path_status == State.CRIT
@@ -222,7 +237,8 @@ def check_multipath(item, params, section):
         yield Result(state=State.WARN if failed_state else State.UNKNOWN, summary='Missing/inconsistent multipath counters'); return
     minimum = params.get('min_paths', 2)
     s = State.CRIT if active == 0 else State.WARN if failed > 0 or active < paths or active < minimum else State.OK
-    yield Result(state=s, summary=f'Active {active}/{paths}, failed {failed}; minimum active {minimum}; state: {p.get("multipathState", "unknown")}')
+    yield Result(state=s, summary=f'Active: {active}/{paths}, failed: {failed}')
+    yield Result(state=State.OK, notice=f'Minimum active paths: {minimum}; API state: {p.get("multipathState", "unknown")}')
     if path_status == State.WARN:
         yield Result(state=State.WARN, summary='Multipath state: ' + status_text(p.get('multipathState')))
     for metric, value in [('active', active), ('failed', failed), ('paths', paths)]:
@@ -270,15 +286,18 @@ def hypervisor_metric(item, params, section, kind):
     if blocked := hypervisor_blocked(h):
         yield unavailable_result(blocked); return
     stats = h.get('stats', {})
-    yield from age_results(stats.get('ts'), params)
-    if not fresh(stats.get('ts'), params): return
+    yield from with_age(hypervisor_values(stats, params, kind), stats.get('ts'), params)
+
+
+def hypervisor_values(stats, params, kind):
     if kind == 'CPU':
-        yield from usage(stats.get('cpuUsage'), 'morpheus_hypervisor_cpu', 'CPU', params)
+        yield from usage(stats.get('cpuUsage'), 'morpheus_hypervisor_cpu', 'Usage', params)
     else:
         used, total = stats.get('usedMemory'), stats.get('maxMemory')
         if not num(used) or not num(total) or used < 0 or total <= 0 or used > total:
             yield Result(state=State.UNKNOWN, summary='Missing/invalid memory data'); return
-        yield from usage(100 * used / total, 'morpheus_hypervisor_memory', 'Memory', params)
+        yield from usage(100 * used / total, 'morpheus_hypervisor_memory', 'Used', params)
+        yield Result(state=State.OK, summary=f'{used / 2**30:.2f} GiB of {total / 2**30:.2f} GiB')
         yield Metric('morpheus_hypervisor_memory_used_bytes', used)
         yield Metric('morpheus_hypervisor_memory_size_bytes', total)
 
@@ -297,9 +316,11 @@ def check_hardware(item, params, section):
         yield unavailable_result(blocked); return
     timestamp = h.get('hardware_timestamp') or h.get('stats', {}).get('ts')
     source = h.get('hardware_source', 'list')
-    yield Result(state=State.OK, summary='Hardware source: ' + ('last valid snapshot (current API omitted sensors)' if source == 'cache' else source))
-    yield from age_results(timestamp, params)
-    if not fresh(timestamp, params): return
+    yield from with_age(hardware_values(h), timestamp, params)
+    yield Result(state=State.OK, notice='Hardware source: ' + ('last valid snapshot (current API omitted sensors)' if source == 'cache' else source))
+
+
+def hardware_values(h):
     hw = h.get('hardware_summary', {})
     if not hw.get('count'):
         yield Result(state=State.WARN, summary='Hardware sensors no longer reported'); return
@@ -326,18 +347,20 @@ def check_sensor(item, params, section):
             if blocked := hypervisor_blocked(h):
                 yield unavailable_result(blocked); return
             timestamp = h.get('hardware_timestamp') or h.get('stats', {}).get('ts')
+            yield from with_age(sensor_values(sensor), timestamp, params)
             if h.get('hardware_source') == 'cache':
-                yield Result(state=State.OK, summary='Last valid snapshot; current API omitted sensors')
-            yield from age_results(timestamp, params)
-            if not fresh(timestamp, params): return
-            reading = str(sensor.get('reading', ''))
-            yield Result(state=state(sensor.get('status')), summary=str(sensor.get('status')) + ': ' + reading)
-            match = re.fullmatch(r'(-?\d+(?:\.\d+)?)\s+(degrees C|RPM|Watts|Volts|percent)', reading)
-            if match:
-                metric = {'degrees C': 'temperature', 'RPM': 'rpm', 'Watts': 'watts', 'Volts': 'volts', 'percent': 'percent'}[match[2]]
-                yield Metric('morpheus_sensor_' + metric, float(match[1]))
+                yield Result(state=State.OK, notice='Last valid snapshot; current API omitted sensors')
             return
     yield Result(state=State.WARN, summary='Sensor absent from current response')
+
+
+def sensor_values(sensor):
+    reading = str(sensor.get('reading', ''))
+    yield Result(state=state(sensor.get('status')), summary=str(sensor.get('status')) + ': ' + reading)
+    match = re.fullmatch(r'(-?\d+(?:\.\d+)?)\s+(degrees C|RPM|Watts|Volts|percent)', reading)
+    if match:
+        metric = {'degrees C': 'temperature', 'RPM': 'rpm', 'Watts': 'watts', 'Volts': 'volts', 'percent': 'percent'}[match[2]]
+        yield Metric('morpheus_sensor_' + metric, float(match[1]))
 
 
 def discover_clusters(section):
@@ -358,7 +381,6 @@ def check_cluster(item, params, section):
         membership_state(member) == State.CRIT
         for member in c.get('members', [])
     ) or (params.get('expect_ha') and c.get('ha_enabled') is not True)
-    yield from age_results(c.get('lastSync'), params, known_failure=has_failure)
     yield Result(state=State.OK, summary=f"{len(c.get('members', []))} members; HA enabled: {c.get('ha_enabled', 'not reported')}")
     members = c.get('members', [])
     if not members:
@@ -372,6 +394,7 @@ def check_cluster(item, params, section):
         yield Metric('morpheus_cluster_members_total', len(members))
     if params.get('expect_ha') and c.get('ha_enabled') is not True:
         yield Result(state=State.CRIT, summary='HA expected but not enabled/reported')
+    yield from age_results(c.get('lastSync'), params, known_failure=has_failure)
 
 
 def check_cluster_cpu(item, params, section):
@@ -387,16 +410,18 @@ def cluster_metric(item, params, section, kind):
     if c is None:
         yield Result(state=State.WARN, summary='Cluster absent from inventory'); return
     yield object_identity(c)
-    yield from age_results(c.get('lastSync'), params)
-    if not fresh(c.get('lastSync'), params): return
-    stats = c.get('stats', {})
+    yield from with_age(cluster_values(c.get('stats', {}), params, kind), c.get('lastSync'), params)
+
+
+def cluster_values(stats, params, kind):
     if kind == 'CPU':
-        yield from usage(stats.get('cpuUsageAvg'), 'morpheus_cluster_cpu_avg', 'Worker CPU average', params)
+        yield from usage(stats.get('cpuUsageAvg'), 'morpheus_cluster_cpu_avg', 'Usage (worker average)', params)
     else:
         used, total = stats.get('usedMemory'), stats.get('maxMemory')
         if not num(used) or not num(total) or used < 0 or total <= 0 or used > total:
             yield Result(state=State.UNKNOWN, summary='Missing/invalid workerStats memory data'); return
-        yield from usage(100 * used / total, 'morpheus_cluster_memory', 'workerStats memory', params)
+        yield from usage(100 * used / total, 'morpheus_cluster_memory', 'Used (workerStats)', params)
+        yield Result(state=State.OK, summary=f'{used / 2**30:.2f} GiB of {total / 2**30:.2f} GiB')
         yield Metric('morpheus_cluster_memory_used_bytes', used)
         yield Metric('morpheus_cluster_memory_size_bytes', total)
         if num(stats.get('reservedMemory')):

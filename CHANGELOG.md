@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0-b11 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Uniform output for all Morpheus services with a data age (VM, hypervisor, cluster, hardware/sensor, multipath, platform, cloud), styled after the built-in VMware checks: current values come first in the summary; the data age is shown in days/hours/minutes and appears only in the details while it is OK. When the age reaches WARN/CRIT it moves into the summary.
+- VM statistics: the value source (VM list, VM detail endpoint, cached value, value without Morpheus timestamp) is always shown in the details. On WARN/CRIT data age a short source hint is added to the summary.
+- Stale data (age beyond CRIT) shows the age and "no current values" instead of outdated readings. Missing/invalid or future timestamps stay UNKNOWN as before.
+- Hints such as "last valid value" or "no utilization percentage" moved from the summary to the details. Metrics and thresholds are unchanged.
+
 ## 1.3.0-b10 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
 
 - VM statistics: cached values now use the normal data age levels (900 / 1800 s) by default instead of 120 / 900 s. Morpheus refreshes VM statistics only every few minutes; in a 15-minute field test the list endpoint omitted CPU/memory/storage for some VMs for up to about 10 minutes, so the stricter defaults caused WARN for normal API gaps. Source and age stay visible in the output. Explicit *cached VM snapshot age* levels in a rule still apply and tighten the limits.

@@ -49,7 +49,7 @@ class HardwareCacheTests(unittest.TestCase):
             normalized=agent.normalize_hypervisor(h,snapshot=snapshot,hardware_source=source)
             rows=list(infra.check_hardware(infra.item_name(normalized),{'age_warn':120,'age_crit':900},{'hypervisors':[normalized]}))
             self.assertEqual(max(states(rows)),State.OK)
-            self.assertTrue(any('last valid' in getattr(r,'summary','') for r in rows))
+            self.assertTrue(any('last valid' in getattr(r,'notice','') for r in rows))
 
     def test_cached_data_ages_to_warning_and_critical(self):
         h=agent.normalize_hypervisor(host());h['hardware_source']='cache'

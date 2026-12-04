@@ -55,13 +55,14 @@ def _check_levels(value, *, levels_upper=None, metric_name=None, label=None, ren
     warn, crit = levels_upper[1] if levels_upper else (None, None)
     state = State.CRIT if crit is not None and value >= crit else State.WARN if warn is not None and value >= warn else State.OK
     text = f'{label}: {render_func(value)}'
-    yield api_stub.Result(state=state, **({'notice': text} if notice_only else {'summary': text}))
+    # Like Checkmk: notice_only results move into the summary as soon as they are not OK.
+    yield api_stub.Result(state=state, **({'notice': text} if notice_only and state == State.OK else {'summary': text}))
     if metric_name:
         yield api_stub.Metric(metric_name, value, levels=levels_upper[1] if levels_upper else None, boundaries=boundaries)
 
 
 api_stub.check_levels = _check_levels
-api_stub.render = types.SimpleNamespace(timespan=lambda seconds: f'{seconds:.0f} s')
+api_stub.render = types.SimpleNamespace(timespan=lambda seconds: f'{seconds:.0f} s', percent=lambda value: f'{value:.2f}%')
 checks = load('checks', ROOT / 'src/morpheus/agent_based/morpheus.py')
 
 FIXTURE = json.loads((ROOT / 'tests/sample_normalized.json').read_text())
@@ -302,6 +303,29 @@ class Tests(unittest.TestCase):
             self.assertEqual(set(rotation), {'1', '2', '3', '4'})
             self.assertTrue(all(value > 200.0 for value in rotation.values()))
 
+    def test_data_age_is_detail_while_ok_and_summary_on_warn(self):
+        vm = self.fresh_vm(); vm['stats']['ts'] = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
+        vm['metric_snapshots'] = {'CPU': {'source': 'detail', 'stats': dict(vm['stats'])}}
+        rows = list(checks.check_vm_metrics('CPU', {}, vm))
+        age_rows = [r for r in rows if 'Data age' in (getattr(r, 'summary', '') or getattr(r, 'notice', ''))]
+        self.assertEqual(len(age_rows), 1)
+        self.assertFalse(getattr(age_rows[0], 'summary', ''))
+        self.assertEqual(age_rows[0].state, State.OK)
+        self.assertTrue(getattr(rows[0], 'summary', '').startswith('Usage'))
+        vm['metric_snapshots']['CPU']['stats']['ts'] = (datetime.now(timezone.utc) - timedelta(seconds=1000)).isoformat()
+        rows = list(checks.check_vm_metrics('CPU', {}, vm))
+        warn = [r for r in rows if 'Data age' in getattr(r, 'summary', '')]
+        self.assertEqual(len(warn), 1)
+        self.assertEqual(warn[0].state, State.WARN)
+
+    def test_stale_data_shows_age_and_no_values(self):
+        vm = self.fresh_vm()
+        vm['metric_snapshots'] = {'CPU': {'source': 'detail', 'stats': dict(vm['stats'], ts=(datetime.now(timezone.utc) - timedelta(seconds=4000)).isoformat())}}
+        rows = list(checks.check_vm_metrics('CPU', {}, vm))
+        self.assertTrue(any(getattr(r, 'summary', '') == 'no current values' for r in rows))
+        self.assertTrue(any(getattr(r, 'state', None) == State.CRIT and 'Data age' in getattr(r, 'summary', '') for r in rows))
+        self.assertFalse(any(r.args and r.args[0] == 'morpheus_vm_cpu_percent' for r in rows))
+
     def test_list_values_without_timestamp_are_labelled(self):
         vm = self.fresh_vm(); vm['stats'].pop('ts')
         api = types.SimpleNamespace(get=lambda path: self.fail('no detail lookup expected'))
@@ -310,7 +334,7 @@ class Tests(unittest.TestCase):
         self.assertEqual((sample['source'], sample['origin']), ('untimed', 'list'))
         self.assertNotIn('ts', sample['stats'])
         rows = list(checks.check_vm_metrics('CPU', {}, vm))
-        texts = [getattr(r, 'summary', '') for r in rows]
+        texts = [getattr(r, 'summary', '') or getattr(r, 'notice', '') for r in rows]
         self.assertTrue(any('no Morpheus timestamp' in t and 'collection time' in t for t in texts))
         self.assertTrue(any(r.args and r.args[0] == 'morpheus_vm_cpu_percent' for r in rows))
 
@@ -336,7 +360,7 @@ class Tests(unittest.TestCase):
             sample = later['metric_snapshots']['CPU']
             self.assertEqual((sample['source'], sample['origin'], sample['collected_at']), ('cache', 'untimed', collected_at))
             rows = list(checks.check_vm_metrics('CPU', {}, later))
-            texts = [getattr(r, 'summary', '') for r in rows]
+            texts = [getattr(r, 'summary', '') or getattr(r, 'notice', '') for r in rows]
             self.assertTrue(any('without Morpheus timestamp' in t and 'collection time' in t for t in texts))
             self.assertFalse(any(getattr(r, 'state', None) == State.UNKNOWN for r in rows))
 
@@ -380,7 +404,7 @@ class Tests(unittest.TestCase):
         vm = self.fresh_vm(); vm['stats']['usedStorage'] = 10 * vm['stats']['maxStorage']
         rows = list(checks.check_vm_metrics('Storage', {}, vm))
         self.assertFalse(any(r.args and r.args[0] == 'morpheus_vm_storage_percent' for r in rows))
-        self.assertTrue(any('no utilization percentage' in getattr(r, 'summary', '') for r in rows))
+        self.assertTrue(any('no utilization percentage' in getattr(r, 'notice', '') for r in rows))
         self.assertTrue(all(getattr(r, 'state', State.OK) == State.OK for r in rows))
         vm['stats']['usedStorage'] = vm['stats']['maxStorage'] // 2
         rows = list(checks.check_vm_metrics('Storage', {}, vm))
