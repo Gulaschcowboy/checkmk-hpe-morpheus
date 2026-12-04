@@ -374,8 +374,20 @@ def vm_metric_values(item, params, section, stats):
             detail = section.get('stats_detail_status')
             yield Result(state=State.UNKNOWN, summary='No valid usage/capacity data' + ('; ' + detail if detail else ''))
             return
+        if item == 'Memory' and 'agentInstalled' in section and not section.get('agentInstalled'):
+            # Without the Morpheus agent the API reports a hypervisor-side value (often near zero
+            # for a running guest). Show it for transparency, but do not apply levels to it.
+            yield Metric('morpheus_vm_memory_used_mib', used / 1048576)
+            yield Metric('morpheus_vm_memory_max_mib', total / 1048576)
+            yield Metric('morpheus_vm_memory_percent', 100 * used / total, boundaries=(0, 100))
+            yield Result(state=State.OK, summary=f'Used: {render.percent(100 * used / total)}, {gib(used)} of {gib(total)} '
+                         '(unverified: Morpheus agent not installed, not evaluated)')
+            yield Result(state=State.OK, notice='Without the Morpheus agent the API reports memory from the hypervisor view, '
+                         'which does not reflect guest memory usage (Morpheus: less accurate). Levels are not applied; '
+                         'the missing agent is reported by the service Morpheus Guest Agents.')
+            return
         if item == 'Memory' and used == 0 and (section.get('guestAgentStatus') != 'connected' or not section.get('lastAgentUpdate')):
-            yield Result(state=State.UNKNOWN, summary='API reports zero used memory without a connected/reported guest-agent heartbeat; memory usage is unverified')
+            yield Result(state=State.UNKNOWN, summary='API reports zero used memory without a connected/reported agent heartbeat; memory usage is unverified')
             return
         # API storage semantics depend on provider: expose absolute values only.
         yield Metric('morpheus_vm_' + suffix.lower() + '_used_mib', used / 1048576)

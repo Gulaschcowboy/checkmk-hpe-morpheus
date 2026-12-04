@@ -10,7 +10,7 @@ This is an independently maintained fork by Alex Wilms of the plugin originally 
 - Cloud synchronization; datastores with capacity, location state and datastore-level multipath counters.
 - Hypervisor CPU/RAM, power, maintenance and membership; cluster state, inventory member counts, reported HA configuration and worker metrics.
 - Hardware summaries and optional individual sensors.
-- VM state, power, guest agents, CPU/RAM, API storage and conditional disk IOPS through piggyback, optionally limited to selected clouds.
+- VM state, power, guest agents, CPU/RAM, API storage and conditional disk IOPS through piggyback, optionally limited to selected clouds. RAM of VMs without the Morpheus agent is shown but not evaluated, because Morpheus then only reports a hypervisor-side value.
 - VM power overview with named VM lists and individual source-host power checks with optional expected-ON/OFF rules.
 - Health alarms and license expiration/capacity (enabled by default).
 - Optional snapshots with age levels from the standard Checkmk rule *Virtual machine snapshots* (same rule as the VMware snapshot check), scoped snapshot overview, API volumes and virtual-switch/uplink configuration.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0-b13 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Morpheus VM Memory: when the API reports that the Morpheus agent is not installed (`agentInstalled` false), the memory values are still shown (with metrics) but no longer evaluated: the service stays OK and the summary says "unverified: Morpheus agent not installed, not evaluated". Without the agent Morpheus reports memory from the hypervisor view, which does not reflect guest usage (in the field near 0 GiB for running guests). This also applies to exactly 0 used memory, which previously caused UNKNOWN. The missing agent itself is reported by the service *Morpheus Guest Agents*. VMs with the Morpheus agent keep the configured levels; if the API does not report `agentInstalled`, the previous behavior (UNKNOWN for zero memory without agent heartbeat) is unchanged.
+- The UNKNOWN text for zero memory now says "agent heartbeat" instead of "guest-agent heartbeat" (the check uses the Morpheus agent's `lastAgentUpdate`).
+
 ## 1.3.0-b12 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
 
 - Morpheus VM: a Morpheus status message on a VM with an otherwise healthy status (e.g. `provisioned` with "Host Unable to reach Appliance Url … Please verify network configuration.") is now shown as a separate result "Status message: …" and causes WARN by default (previously OK). The state is configurable in the rule *Morpheus VM* (option *State if Morpheus reports a status message for a healthy VM*: OK/WARN/CRIT/UNKNOWN). VMs with a non-healthy status keep their status-derived state and the message as before. Platform components, clouds, zones and datastores are unchanged.

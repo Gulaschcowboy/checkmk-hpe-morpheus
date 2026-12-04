@@ -28,6 +28,21 @@ class ExtendedTests(unittest.TestCase):
         self.assertIn(State.UNKNOWN, states(rows))
         self.assertFalse(any(r.args and r.args[0]=='morpheus_vm_memory_percent' for r in rows))
 
+    def test_memory_without_morpheus_agent_is_shown_but_not_evaluated(self):
+        for used in (0, 99):
+            vm = {'powerState':'on', 'guestAgentStatus':'connected', 'agentInstalled': False,
+                  'stats':{'ts':date(0), 'usedMemory':used, 'maxMemory':100}}
+            rows = list(checks.check_vm_metrics('Memory', {'warn': 50.0, 'crit': 60.0}, vm))
+            self.assertEqual(set(states(rows)), {State.OK})
+            self.assertTrue(any('Morpheus agent not installed' in (getattr(r, 'summary', '') or '') for r in rows))
+            self.assertEqual(metric(rows, 'morpheus_vm_memory_percent'), float(used))
+
+    def test_memory_with_morpheus_agent_keeps_levels(self):
+        vm = {'powerState':'on', 'guestAgentStatus':'connected', 'agentInstalled': True, 'lastAgentUpdate': date(0),
+              'stats':{'ts':date(0), 'usedMemory':99, 'maxMemory':100}}
+        rows = list(checks.check_vm_metrics('Memory', {}, vm))
+        self.assertIn(State.CRIT, states(rows))
+
     def test_zero_snapshots_is_ok_but_failed_request_is_unknown(self):
         rows = list(extended.check_snapshots({}, {'snapshots': {'success': True, 'data': []}}))
         self.assertEqual(max(states(rows)), State.OK)
