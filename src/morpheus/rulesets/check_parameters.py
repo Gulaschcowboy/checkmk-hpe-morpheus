@@ -4,7 +4,7 @@
 from cmk.rulesets.v1 import Help, Title
 from cmk.rulesets.v1.form_specs import (
     BooleanChoice, DefaultValue, Dictionary, DictElement, Float, Integer,
-    SingleChoice, SingleChoiceElement, String, validators,
+    ServiceState, SingleChoice, SingleChoiceElement, String, validators,
 )
 from cmk.rulesets.v1.rule_specs import CheckParameters, HostAndItemCondition, HostCondition, Topic
 
@@ -43,6 +43,13 @@ def vm_form():
     return Dictionary(elements={
         **vm_power_form().elements,
         'expect_guest_agent': DictElement(parameter_form=BooleanChoice(title=Title('Expect connected Morpheus guest agent while powered on'))),
+        'status_message_state': DictElement(parameter_form=ServiceState(
+            title=Title('State if Morpheus reports a status message for a healthy VM'),
+            help_text=Help('Morpheus can keep a status message on a VM whose status is otherwise healthy, '
+                           'for example "Host Unable to reach Appliance Url". The message is always shown; '
+                           'this sets the state it causes. Default: WARN. A message on a VM with a non-healthy '
+                           'status is shown with that status and does not change its state.'),
+            prefill=DefaultValue(ServiceState.WARN))),
     })
 
 def vm_metric_form():

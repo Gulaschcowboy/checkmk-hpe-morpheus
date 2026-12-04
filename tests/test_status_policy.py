@@ -117,6 +117,29 @@ class StatusPolicyTests(unittest.TestCase):
         inventory = {'vms': [{'id': 1, 'name': 'ExampleVM', 'powerState': None}]}
         self.assertEqual(states(list(extended.check_vm_inventory(inventory))), [State.WARN])
 
+    def test_vm_status_message_on_healthy_vm_warns_by_default(self):
+        vm = {'id': 135, 'name': 'ExampleVM', 'status': 'provisioned', 'powerState': 'on',
+              'statusMessage': 'Host Unable to reach Appliance Url https://example/.\nPlease verify network configuration.'}
+        rows = list(checks.check_vm({}, vm))
+        self.assertEqual(max(states(rows)), State.WARN)
+        message = [r for r in rows if getattr(r, 'summary', '').startswith('Status message: ')]
+        self.assertEqual(len(message), 1)
+        self.assertNotIn('\n', message[0].summary)
+        self.assertEqual(message[0].state, State.WARN)
+        self.assertEqual(max(states(list(checks.check_vm({'status_message_state': 0}, vm)))), State.OK)
+        self.assertEqual(max(states(list(checks.check_vm({'status_message_state': 2}, vm)))), State.CRIT)
+
+    def test_vm_without_status_message_stays_ok(self):
+        for message in (None, '', '   '):
+            vm = {'id': 1, 'name': 'ExampleVM', 'status': 'provisioned', 'powerState': 'on', 'statusMessage': message}
+            self.assertEqual(max(states(list(checks.check_vm({}, vm)))), State.OK)
+
+    def test_vm_status_message_on_unhealthy_vm_keeps_status_state(self):
+        vm = {'id': 1, 'name': 'ExampleVM', 'status': 'failed', 'powerState': 'on', 'statusMessage': 'Clone failed'}
+        rows = list(checks.check_vm({'status_message_state': 0}, vm))
+        self.assertEqual(max(states(rows)), State.CRIT)
+        self.assertTrue(any(getattr(r, 'summary', '') == 'failed: Clone failed' for r in rows))
+
     def test_known_vm_offline_respects_expected_power(self):
         vm = {'id': 1, 'name': 'ExampleVM', 'status': 'stopped', 'powerState': 'off'}
         self.assertEqual(max(states(list(checks.check_vm({}, vm)))), State.OK)

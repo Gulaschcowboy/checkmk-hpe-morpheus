@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0-b12 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
+
+- Morpheus VM: a Morpheus status message on a VM with an otherwise healthy status (e.g. `provisioned` with "Host Unable to reach Appliance Url … Please verify network configuration.") is now shown as a separate result "Status message: …" and causes WARN by default (previously OK). The state is configurable in the rule *Morpheus VM* (option *State if Morpheus reports a status message for a healthy VM*: OK/WARN/CRIT/UNKNOWN). VMs with a non-healthy status keep their status-derived state and the message as before. Platform components, clouds, zones and datastores are unchanged.
+
 ## 1.3.0-b11 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
 
 - Uniform output for all Morpheus services with a data age (VM, hypervisor, cluster, hardware/sensor, multipath, platform, cloud), styled after the built-in VMware checks: current values come first in the summary; the data age is shown in days/hours/minutes and appears only in the details while it is OK. When the age reaches WARN/CRIT it moves into the summary.

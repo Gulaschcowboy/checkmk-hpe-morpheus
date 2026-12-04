@@ -48,6 +48,7 @@ Unknown/unconfirmed host power or membership produces WARN; CPU, RAM, hardware a
 | Cluster `syncing` | OK while normal refresh proceeds; age and member failures are still checked |
 | Cluster members absent/partially described | WARN; online counts are inventory, not quorum |
 | VM lifecycle `stopped`, `off`, `on`, `paused`, `suspended` | Accepted with a known power state |
+| VM healthy status with a Morpheus status message | WARN by default (rule *Morpheus VM*, OK/WARN/CRIT/UNKNOWN); message shown separately |
 | VM powered OFF | OK by default; CRIT if an expected-ON rule applies |
 | VM power missing/unrecognized | WARN; no healthy resource metrics emitted |
 | Snapshot overview partially collected | WARN, no partial total metric |

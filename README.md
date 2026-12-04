@@ -126,6 +126,7 @@ For a host that also uses an OS agent, retain that agent configuration and arran
 | Condition | Result |
 | --- | --- |
 | Known healthy state | OK |
+| VM with healthy status but a Morpheus status message | WARN by default; configurable in rule *Morpheus VM* |
 | `maintenancing`, `maintenance`, other lifecycle operations | WARN |
 | Empty, missing or unrecognized operational status | WARN; qualified local-directory location exception below |
 | Known local directory pool, healthy/online overall and at least one healthy location | Missing secondary host statuses are informational; reported faults still apply |

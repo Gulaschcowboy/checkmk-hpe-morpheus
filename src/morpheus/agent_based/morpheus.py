@@ -210,9 +210,21 @@ check_plugin_morpheus_clouds = CheckPlugin(name='morpheus_clouds', service_name=
     check_ruleset_name='morpheus_clouds', check_default_parameters={'age_warn': 900, 'age_crit': 1800})
 
 
+VM_GOOD_STATUSES = frozenset({'provisioned', 'running', 'stopped', 'off', 'on', 'suspended', 'paused'})
+
+
 def check_vm(params, section):
     yield Result(state=State.OK, summary=f"{section.get('name')} (ID {section['id']}), cloud: {section.get('zone', {}).get('name')}, hypervisor: {section.get('parentServer', {}).get('name')}")
-    yield from status_result(section, {'provisioned', 'running', 'stopped', 'off', 'on', 'suspended', 'paused'})
+    status_state = operational_state(status_key(section.get('status')), VM_GOOD_STATUSES)
+    msg = str(section.get('statusMessage') or '').replace('\n', ' ').strip()[:300]
+    if msg and status_state == State.OK:
+        # Morpheus keeps a status message on otherwise healthy VMs for provisioning or
+        # connectivity problems (e.g. "Host Unable to reach Appliance Url").
+        yield Result(state=State.OK, summary=status_text(section.get('status')))
+        msg_state = (State.OK, State.WARN, State.CRIT, State.UNKNOWN)[int(params.get('status_message_state', 1))]
+        yield Result(state=msg_state, summary='Status message: ' + msg)
+    else:
+        yield from status_result(section, VM_GOOD_STATUSES)
     power = power_state(section.get('powerState'))
     expected = params.get('expected_power', 'any')
     if power not in ('on', 'off', 'suspended', 'paused'):
@@ -227,7 +239,7 @@ def check_vm(params, section):
 
 check_plugin_morpheus_vm = CheckPlugin(name='morpheus_vm', service_name='Morpheus VM',
     discovery_function=discover_single, check_function=check_vm,
-    check_ruleset_name='morpheus_vm', check_default_parameters={'expected_power': 'any', 'expect_guest_agent': False})
+    check_ruleset_name='morpheus_vm', check_default_parameters={'expected_power': 'any', 'expect_guest_agent': False, 'status_message_state': 1})
 
 
 def discover_vm_metrics(section):
