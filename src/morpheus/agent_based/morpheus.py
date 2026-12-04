@@ -263,9 +263,11 @@ def check_vm_metrics(item, params, section):
     elif source == 'cache' and sample.get('origin') != 'untimed':
         yield Result(state=State.OK, summary='Statistics source: last valid ' + item + ' sample (current API metric missing, invalid or older)')
     age_warn, age_crit = params.get('age_warn', 900), params.get('age_crit', 1800)
+    # Morpheus itself refreshes VM statistics only every few minutes, so cached values use the
+    # normal age levels by default. Explicit cache age levels from a rule still tighten them.
     if source == 'cache':
-        age_warn = min(age_warn, params.get('cache_age_warn', 120))
-        age_crit = min(age_crit, params.get('cache_age_crit', 900))
+        age_warn = min(age_warn, params.get('cache_age_warn', age_warn))
+        age_crit = min(age_crit, params.get('cache_age_crit', age_crit))
     yield from freshness(timestamp, age_warn, age_crit)
     if elapsed is None or elapsed >= age_crit or elapsed < -300:
         return
@@ -310,4 +312,4 @@ def check_vm_metrics(item, params, section):
 
 check_plugin_morpheus_vm_metrics = CheckPlugin(name='morpheus_vm_metrics', service_name='Morpheus VM %s',
     sections=['morpheus_vm'], discovery_function=discover_vm_metrics, check_function=check_vm_metrics,
-    check_ruleset_name='morpheus_vm_metrics', check_default_parameters={'warn': 90.0, 'crit': 95.0, 'age_warn': 900, 'age_crit': 1800, 'cache_age_warn': 120, 'cache_age_crit': 900})
+    check_ruleset_name='morpheus_vm_metrics', check_default_parameters={'warn': 90.0, 'crit': 95.0, 'age_warn': 900, 'age_crit': 1800})

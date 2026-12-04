@@ -93,7 +93,8 @@ class IndependentMetricTests(unittest.TestCase):
         return vm
 
     def test_missing_ram_keeps_fresh_cpu_and_storage(self):
-        self.vm['stats']['ts'] = (datetime.now(timezone.utc) - timedelta(seconds=1000)).isoformat()
+        # Older than the default data age CRIT level (1800 s), which also applies to cached values.
+        self.vm['stats']['ts'] = (datetime.now(timezone.utc) - timedelta(seconds=2000)).isoformat()
         agent.retain_vm_stats(self.api, [self.vm])
         vm = self.current(); vm['stats'].pop('usedMemory')
         agent.retain_vm_stats(self.api, [vm])

@@ -141,12 +141,12 @@ For a host that also uses an OS agent, retain that agent configuration and arran
 | General CPU/RAM/JVM/platform utilization | 90% / 95% |
 | Datastore utilization | 80% / 90% |
 | Normal VM/source metric age | 900 s / 1800 s |
-| Cached VM sample age | 120 s / 900 s |
+| Cached VM sample age | normal data age (900 s / 1800 s); optional stricter rule |
 | Hardware sample age | 120 s / 900 s |
 | Oldest VM snapshot (rule *Virtual machine snapshots*, shared with VMware) | 7 days / 30 days |
 | License expiration | 30 days / 7 days remaining |
 
-Existing custom rules remain effective. Cached VM groups use the stricter of normal and cache age limits. Multipath expects at least two active paths by default. HA is informational unless explicitly required. Finite-license use within or equal to the entitlement is OK; usage above the limit is CRIT. API allocation flags do not override the valid numeric ratio. Resource utilization and freshness thresholds are unchanged.
+Existing custom rules remain effective. Cached VM groups use the normal age limits unless a stricter cache age limit is set in the rule. Multipath expects at least two active paths by default. HA is informational unless explicitly required. Finite-license use within or equal to the entitlement is OK; usage above the limit is CRIT. API allocation flags do not override the valid numeric ratio. Resource utilization and freshness thresholds are unchanged.
 
 ## Data interpretation
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0-b10 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
+
+- VM statistics: cached values now use the normal data age levels (900 / 1800 s) by default instead of 120 / 900 s. Morpheus refreshes VM statistics only every few minutes; in a 15-minute field test the list endpoint omitted CPU/memory/storage for some VMs for up to about 10 minutes, so the stricter defaults caused WARN for normal API gaps. Source and age stay visible in the output. Explicit *cached VM snapshot age* levels in a rule still apply and tighten the limits.
+- Snapshots: the Morpheus status `complete` is treated as OK (previously WARN as an unknown status). Only the snapshot check is affected.
+
 ## 1.3.0-b9 — 2026-12-03 (fork Gulaschcowboy/checkmk-morpheus)
 
 - VM statistics: values without a Morpheus timestamp are now kept in the metric cache together with their collection time. When the API omits CPU, memory or storage in a later run, the cached value is shown (labelled "without Morpheus timestamp … age refers to their collection time") and ages normally against the age levels. This removes the flapping UNKNOWN "Missing/invalid data timestamp". If no value and no previous sample exist, the service is UNKNOWN with an explicit message and the VM detail lookup result.

@@ -44,6 +44,10 @@ class ExtendedTests(unittest.TestCase):
         vm['snapshots']['data'][0]['snapshotCreated'] = date(-31)
         self.assertIn(State.CRIT, states(list(extended.check_snapshots({}, vm))))
 
+    def test_snapshot_status_complete_is_ok(self):
+        vm = {'snapshots': {'success': True, 'data': [{'id': 1, 'name': 's1', 'status': 'complete', 'snapshotCreated': date(-1)}]}}
+        self.assertEqual(set(states(list(extended.check_snapshots({}, vm)))), {State.OK})
+
     def test_snapshot_uses_vmware_vm_snapshots_parameters(self):
         self.assertEqual(extended.check_plugin_morpheus_vm_snapshots.check_ruleset_name, 'vm_snapshots')
         vm = {'snapshots': {'success': True, 'data': [{'id': 1, 'status': 'available', 'snapshotCreated': date(-10)}, {'id': 2, 'status': 'available', 'snapshotCreated': date(-2)}]}}

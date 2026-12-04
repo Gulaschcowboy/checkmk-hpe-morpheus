@@ -47,9 +47,10 @@ def vm_form():
 
 def vm_metric_form():
     elements = dict(metric_form().elements)
-    elements['cache_age_warn'] = DictElement(parameter_form=Integer(title=Title('Warning cached VM snapshot age in seconds'),
+    elements['cache_age_warn'] = DictElement(parameter_form=Integer(title=Title('Warning cached VM snapshot age in seconds (optional, stricter than data age)'),
+        help_text=Help('Without this option, cached VM values use the normal data age levels. Morpheus refreshes VM statistics only every few minutes.'),
         prefill=DefaultValue(120), custom_validate=(validators.NumberInRange(min_value=1),)))
-    elements['cache_age_crit'] = DictElement(parameter_form=Integer(title=Title('Critical cached VM snapshot age in seconds'),
+    elements['cache_age_crit'] = DictElement(parameter_form=Integer(title=Title('Critical cached VM snapshot age in seconds (optional, stricter than data age)'),
         prefill=DefaultValue(900), custom_validate=(validators.NumberInRange(min_value=1),)))
     for key, label, default in (('warn', 'Warning usage percentage', 90.0), ('crit', 'Critical usage percentage', 95.0)):
         elements[key] = DictElement(parameter_form=Float(title=Title(label),

@@ -53,14 +53,20 @@ class VMCacheTests(unittest.TestCase):
         self.assertEqual(self.cache.read(latest['id'])['groups']['CPU']['cpuUsage'], latest['stats']['cpuUsage'])
 
     def test_cached_snapshot_warning_and_critical_use_original_time(self):
-        for seconds, state in ((180, State.WARN), (1000, State.CRIT)):
+        strict = {'cache_age_warn': 120, 'cache_age_crit': 900}
+        # Default: cached values use the normal data age levels (900 / 1800 s).
+        # Explicit cache age levels from a rule still tighten them.
+        for seconds, params, state in ((600, {}, State.OK), (1000, {}, State.WARN), (2000, {}, State.CRIT),
+                                       (180, strict, State.WARN), (1000, strict, State.CRIT)):
             self.cache.path(self.vm['id']).unlink(missing_ok=True)
             self.vm['stats']['ts'] = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
             self.prime()
             partial = self.incomplete()
             agent.retain_vm_stats(self.api, [partial])
-            rows = list(checks.check_vm_metrics('CPU', {}, partial))
-            self.assertTrue(any(getattr(r, 'state', None) == state for r in rows))
+            rows = list(checks.check_vm_metrics('CPU', params, partial))
+            rank = {State.OK: 0, State.WARN: 1, State.UNKNOWN: 2, State.CRIT: 3}
+            worst = max((r.state for r in rows if hasattr(r, 'state')), key=lambda s: rank[s])
+            self.assertEqual(worst, state, (seconds, params))
             if state == State.CRIT:
                 self.assertFalse(any(r.args and r.args[0] == 'morpheus_vm_cpu_percent' for r in rows))
 

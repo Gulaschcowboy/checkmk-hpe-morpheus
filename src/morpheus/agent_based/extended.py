@@ -155,7 +155,8 @@ def check_snapshots(params, section):
     for snapshot in items:
         status = status_key(snapshot.get('status') or snapshot.get('state'))
         name = str(snapshot.get('name') or snapshot['id'])
-        severity = operational_state(status)
+        # Morpheus reports finished snapshots as 'complete'; only the snapshot check treats it as OK.
+        severity = operational_state(status, good=('complete',))
         if severity == State.CRIT:
             has_failure = True
             yield Result(state=State.CRIT, summary=name + ': ' + status_text(status))
