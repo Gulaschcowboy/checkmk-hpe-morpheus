@@ -231,15 +231,54 @@ def check_vm(params, section):
         yield Result(state=State.WARN, summary='Power: ' + status_text(section.get('powerState')))
     else:
         yield Result(state=State.CRIT if expected != 'any' and power != expected else State.OK, summary='Power: ' + power)
-    guest = section.get('guestAgentStatus', 'unknown')
-    yield Result(state=State.WARN if params.get('expect_guest_agent', False) and power == 'on' and guest != 'connected' else State.OK,
-                 summary='Morpheus guest agent: ' + str(guest))
     if section.get('maintenanceMode'):
         yield Result(state=State.WARN, summary='Morpheus maintenance mode enabled')
 
 check_plugin_morpheus_vm = CheckPlugin(name='morpheus_vm', service_name='Morpheus VM',
     discovery_function=discover_single, check_function=check_vm,
-    check_ruleset_name='morpheus_vm', check_default_parameters={'expected_power': 'any', 'expect_guest_agent': False, 'status_message_state': 1})
+    check_ruleset_name='morpheus_vm', check_default_parameters={'expected_power': 'any', 'status_message_state': 1})
+
+
+def discover_guest_agents(section):
+    if 'guestAgentStatus' in section or 'agentInstalled' in section:
+        yield Service()
+
+
+def _configured_state(params, key):
+    return (State.OK, State.WARN, State.CRIT, State.UNKNOWN)[int(params.get(key, 1))]
+
+
+def check_guest_agents(params, section):
+    """One service with two sub-checks, configurable like the VMware guest tools check.
+
+    guestAgentStatus is the hypervisor guest agent (QEMU guest agent on HVM, shown in the
+    Morpheus UI as data source); agentInstalled/agentVersion is the separate Morpheus agent.
+    """
+    if 'guestAgentStatus' in section:
+        guest = str(section.get('guestAgentStatus') or 'unknown')
+        if guest == 'connected':
+            yield Result(state=State.OK, summary='QEMU guest agent: connected')
+        elif power_state(section.get('powerState')) == 'on':
+            yield Result(state=_configured_state(params, 'guest_agent_not_connected_state'),
+                         summary='QEMU guest agent: ' + guest)
+        else:
+            yield Result(state=State.OK, summary='QEMU guest agent: %s (VM not powered on)' % guest)
+    else:
+        yield Result(state=State.OK, summary='QEMU guest agent: not reported by the API')
+    if 'agentInstalled' in section:
+        if section.get('agentInstalled'):
+            version = section.get('agentVersion')
+            yield Result(state=State.OK, summary='Morpheus agent: installed' + (' (version %s)' % version if version else ''))
+        else:
+            yield Result(state=_configured_state(params, 'morpheus_agent_not_installed_state'),
+                         summary='Morpheus agent: not installed')
+    else:
+        yield Result(state=State.OK, summary='Morpheus agent: not reported by the API')
+
+check_plugin_morpheus_vm_guest_agents = CheckPlugin(name='morpheus_vm_guest_agents', service_name='Morpheus Guest Agents',
+    sections=['morpheus_vm'], discovery_function=discover_guest_agents, check_function=check_guest_agents,
+    check_ruleset_name='morpheus_vm_guest_agents',
+    check_default_parameters={'guest_agent_not_connected_state': 1, 'morpheus_agent_not_installed_state': 1})
 
 
 def discover_vm_metrics(section):

@@ -3,6 +3,12 @@
 ## 1.3.0-b12 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
 
 - Morpheus VM: a Morpheus status message on a VM with an otherwise healthy status (e.g. `provisioned` with "Host Unable to reach Appliance Url … Please verify network configuration.") is now shown as a separate result "Status message: …" and causes WARN by default (previously OK). The state is configurable in the rule *Morpheus VM* (option *State if Morpheus reports a status message for a healthy VM*: OK/WARN/CRIT/UNKNOWN). VMs with a non-healthy status keep their status-derived state and the message as before. Platform components, clouds, zones and datastores are unchanged.
+- New piggyback service **Morpheus Guest Agents** per VM with two sub-checks:
+  - *QEMU guest agent* (`guestAgentStatus`, the hypervisor guest agent shown in the Morpheus UI as data source, comparable to the VMware Tools): connected is OK; not connected while the VM is powered on is **WARN by default**; a VM that is not powered on is OK.
+  - *Morpheus agent* (`agentInstalled`/`agentVersion`, newly collected by the special agent): installed is OK and shows the version; not installed is **WARN by default** (Morpheus recommends the agent for accurate statistics, logs and script execution).
+  Both states are configurable per VM in the new rule *Morpheus guest agents* (OK/WARN/CRIT/UNKNOWN), so running without an agent has to be accepted deliberately. The service is discovered when the API reports at least one of the fields; **run a service discovery on the VM hosts after the update.**
+- Morpheus VM: the guest agent output and the rule option *Expect connected guest agent while powered on* (`expect_guest_agent`) are removed from this service; existing rule values are dropped automatically when the rule is opened and ignored by the check.
+- Validation: the public API default-parameter cross-check skips the shared built-in ruleset `vm_snapshots` (previously it aborted with KeyError).
 
 ## 1.3.0-b11 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
 

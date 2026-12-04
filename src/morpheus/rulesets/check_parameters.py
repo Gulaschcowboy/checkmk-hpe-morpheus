@@ -39,10 +39,32 @@ def vm_power_form():
     })
 
 
-def vm_form():
+def _drop_expect_guest_agent(value):
+    # Up to 1.3.0-b11 the VM rule had 'expect_guest_agent'; the guest agents now have their
+    # own service and rule (Morpheus Guest Agents, WARN by default).
+    return {k: v for k, v in value.items() if k != 'expect_guest_agent'} if isinstance(value, dict) else value
+
+
+def guest_agents_form():
     return Dictionary(elements={
+        'guest_agent_not_connected_state': DictElement(parameter_form=ServiceState(
+            title=Title('State if the QEMU guest agent is not connected while the VM is powered on'),
+            help_text=Help('Morpheus field guestAgentStatus, shown in the Morpheus UI as data source. It is the '
+                           'hypervisor guest agent (QEMU guest agent on HVM), comparable to the VMware Tools. '
+                           'Default: WARN. A VM that is not powered on is always OK.'),
+            prefill=DefaultValue(ServiceState.WARN))),
+        'morpheus_agent_not_installed_state': DictElement(parameter_form=ServiceState(
+            title=Title('State if the Morpheus agent is not installed'),
+            help_text=Help('Morpheus field agentInstalled. Morpheus recommends its agent for accurate utilization '
+                           'statistics, logs, script execution and monitoring; without it statistics are limited '
+                           'or less accurate. Default: WARN. Set OK only for VMs that deliberately run without it.'),
+            prefill=DefaultValue(ServiceState.WARN))),
+    })
+
+
+def vm_form():
+    return Dictionary(migrate=_drop_expect_guest_agent, elements={
         **vm_power_form().elements,
-        'expect_guest_agent': DictElement(parameter_form=BooleanChoice(title=Title('Expect connected Morpheus guest agent while powered on'))),
         'status_message_state': DictElement(parameter_form=ServiceState(
             title=Title('State if Morpheus reports a status message for a healthy VM'),
             help_text=Help('Morpheus can keep a status message on a VM whose status is otherwise healthy, '
@@ -75,6 +97,8 @@ rule_spec_morpheus_clouds = CheckParameters(name='morpheus_clouds', title=Title(
     topic=Topic.CLOUD, parameter_form=cloud_form, condition=HostAndItemCondition(item_title=Title('Cloud name')))
 rule_spec_morpheus_vm = CheckParameters(name='morpheus_vm', title=Title('Morpheus VM state'),
     topic=Topic.CLOUD, parameter_form=vm_form, condition=HostCondition())
+rule_spec_morpheus_vm_guest_agents = CheckParameters(name='morpheus_vm_guest_agents', title=Title('Morpheus guest agents'),
+    topic=Topic.CLOUD, parameter_form=guest_agents_form, condition=HostCondition())
 rule_spec_morpheus_vm_power = CheckParameters(name='morpheus_vm_power', title=Title('Morpheus VM expected power state'),
     topic=Topic.CLOUD, parameter_form=vm_power_form, condition=HostAndItemCondition(item_title=Title('VM name and ID')))
 rule_spec_morpheus_vm_metrics = CheckParameters(name='morpheus_vm_metrics', title=Title('Morpheus VM metric levels'),

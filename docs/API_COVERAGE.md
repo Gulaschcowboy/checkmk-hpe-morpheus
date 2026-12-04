@@ -12,7 +12,7 @@ Updated: 2026-11-30, retaining the API evidence reviewed on 2026-11-05. This rev
 | Hypervisor | Power, provisioning status, maintenance, cluster membership, CPU, RAM and hardware sensor summary/optional individual sensors. Explicit member failures suppress misleading usage/sensor readings. |
 | Cluster | State, member failures, online/total inventory member counts and graphs, synchronization age, reported HA flag and worker CPU/RAM. |
 | Datastore | Online/provisioning/location/maintenance state; capacity; datastore-level multipath counters. API type metadata qualifies optional local host-status gaps; typed location references resolve host names where available. |
-| VM | Power/state, optional guest-agent expectation, CPU, RAM and API storage with independent last-valid metric groups. |
+| VM | Power/state, guest agents (QEMU `guestAgentStatus`, Morpheus `agentInstalled`/`agentVersion`), CPU, RAM and API storage with independent last-valid metric groups. |
 | VM disk IO | New optional **Morpheus VM Disk IO** item: timestamped `readIOPS` and `writeIOPS`, already present in supplied API samples. Graphs preserve API values, including zeros. |
 
 No additional endpoint or token permission is required by the 1.2.0 status-policy changes. Disk IO is discovered conditionally. Resource monitoring remains read-only. Version 1.3.0 optionally uses POST `/oauth/token` for renewal; it does not call `/api/clients` or modify managed objects. Maintenance context is carried from existing hypervisor data into cluster and uplink checks; see [STATUS_POLICY.md](STATUS_POLICY.md).

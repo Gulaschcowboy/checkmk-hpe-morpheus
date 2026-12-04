@@ -218,10 +218,16 @@ forms = load('all_forms', ROOT / 'src/morpheus/rulesets/check_parameters.py')
 by_name = {v.name: v for n,v in vars(forms).items() if n.startswith('rule_spec_')}
 for module in (m, infra, extended):
     for name, plugin in vars(module).items():
-        if name.startswith('check_plugin_') and plugin.check_ruleset_name:
+        # vm_snapshots is the built-in VMware ruleset (shared on purpose), not one of our forms.
+        if name.startswith('check_plugin_') and plugin.check_ruleset_name in by_name:
             keys = set(by_name[plugin.check_ruleset_name].parameter_form().elements)
             assert set(plugin.check_default_parameters).issubset(keys), name
 print('Check default parameter keys match all rule forms')
+vm_rule = by_name['morpheus_vm'].parameter_form()
+assert vm_rule.migrate({'expected_power': 'on', 'expect_guest_agent': True}) == {'expected_power': 'on'}
+agents_rule = by_name['morpheus_vm_guest_agents'].parameter_form()
+assert {e.parameter_form.prefill.value for e in agents_rule.elements.values()} == {1}
+print('Legacy expect_guest_agent migrated away; guest agent rule defaults to WARN')
 
 # Exercise failure branches using real public API Result/Metric constructors.
 from cmk.agent_based.v2 import State

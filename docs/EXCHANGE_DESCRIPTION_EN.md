@@ -10,7 +10,7 @@ This is an independently maintained fork by Alex Wilms of the plugin originally 
 - Cloud synchronization; datastores with capacity, location state and datastore-level multipath counters.
 - Hypervisor CPU/RAM, power, maintenance and membership; cluster state, inventory member counts, reported HA configuration and worker metrics.
 - Hardware summaries and optional individual sensors.
-- VM state, power, guest-agent status, CPU/RAM, API storage and conditional disk IOPS through piggyback, optionally limited to selected clouds.
+- VM state, power, guest agents, CPU/RAM, API storage and conditional disk IOPS through piggyback, optionally limited to selected clouds.
 - VM power overview with named VM lists and individual source-host power checks with optional expected-ON/OFF rules.
 - Health alarms and license expiration/capacity (enabled by default).
 - Optional snapshots with age levels from the standard Checkmk rule *Virtual machine snapshots* (same rule as the VMware snapshot check), scoped snapshot overview, API volumes and virtual-switch/uplink configuration.
@@ -25,6 +25,7 @@ This is an independently maintained fork by Alex Wilms of the plugin originally 
 - **More complete VM statistics**: missing CPU, memory and storage samples are looked up in parallel within the collection budget, with rotation so large installations get full coverage over consecutive runs. Values without a Morpheus timestamp are used only as a labelled fallback; they are cached with their collection time so short API gaps no longer cause UNKNOWN states. Cached values age against the normal data age levels; source and age stay visible.
 - **VMware-style output**: all Morpheus services show current values first; the data age (days/hours/minutes) stays in the details while OK and moves into the summary only on WARN/CRIT, together with a short hint on the value source.
 - **VM status messages**: a Morpheus status message on an otherwise healthy VM (e.g. "Host Unable to reach Appliance Url") is shown separately and is WARN by default; the state is configurable in the rule *Morpheus VM*.
+- **Guest agents**: one service *Morpheus Guest Agents* per VM checks the QEMU guest agent (connected while powered on) and the Morpheus agent (installed, with version). Both are WARN by default if missing and configurable in the rule *Morpheus guest agents*.
 - **Snapshot status**: snapshots reported as `complete` are OK.
 - **VM storage**: when the guest-reported usage (all guest filesystems) exceeds the Morpheus-managed capacity, the service shows both values with a hint instead of an implausible percentage. A new storage utilization metric drives the perfometer.
 - **Faster snapshot collection**: per-VM snapshot requests run in parallel within the collection budget.

@@ -38,7 +38,7 @@ This is an independent community integration maintained by the author. It is not
 - Hypervisor power, provisioning/maintenance state, membership, CPU, RAM and hardware health; optional individual sensors.
 - Cluster state, synchronization, online/total inventory members, reported HA configuration and worker CPU/RAM.
 - VM power overview with VM names in Details and one power service per VM on the source host.
-- VM state, expected power, guest-agent status, CPU, RAM, API storage and conditional read/write disk IOPS through piggyback.
+- VM state, expected power, guest agents (QEMU guest agent and Morpheus agent, WARN by default if missing), CPU, RAM, API storage and conditional read/write disk IOPS through piggyback.
 - Optional snapshot count/age/size, scoped snapshot overview, API volumes, health alarms, license expiration/capacity and virtual-switch/uplink configuration.
 - Named metrics, units, primary utilization/capacity graphs and Perf-O-Meters; data age stays auxiliary: like the built-in VMware checks it is shown in days/hours/minutes in the details while OK and joins the summary only on WARN/CRIT.
 - Optional automatic OAuth renewal, persistent rotated credentials and an authentication health service.
@@ -127,6 +127,7 @@ For a host that also uses an OS agent, retain that agent configuration and arran
 | --- | --- |
 | Known healthy state | OK |
 | VM with healthy status but a Morpheus status message | WARN by default; configurable in rule *Morpheus VM* |
+| QEMU guest agent not connected (VM powered on) / Morpheus agent not installed | WARN by default in *Morpheus Guest Agents*; configurable in rule *Morpheus guest agents* |
 | `maintenancing`, `maintenance`, other lifecycle operations | WARN |
 | Empty, missing or unrecognized operational status | WARN; qualified local-directory location exception below |
 | Known local directory pool, healthy/online overall and at least one healthy location | Missing secondary host statuses are informational; reported faults still apply |

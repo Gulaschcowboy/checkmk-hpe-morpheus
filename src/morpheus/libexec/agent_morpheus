@@ -183,7 +183,7 @@ def assign_service_items(objects):
         obj['service_item'] = name
 
 def normalize_vm(v):
-    result = pick(v, ['id', 'name', 'hostname', 'status', 'statusMessage', 'powerState', 'guestAgentStatus', 'lastAgentUpdate', 'maxCores', 'maxMemory', 'maxStorage', 'maintenanceMode'])
+    result = pick(v, ['id', 'name', 'hostname', 'status', 'statusMessage', 'powerState', 'guestAgentStatus', 'agentInstalled', 'agentVersion', 'lastAgentUpdate', 'maxCores', 'maxMemory', 'maxStorage', 'maintenanceMode'])
     for relation in ('zone', 'parentServer'):
         result[relation] = pick(v.get(relation) or {}, ['id', 'name'])
     result['stats'] = pick(v.get('stats') or {}, ['ts', 'usedMemory', 'maxMemory', 'usedStorage', 'maxStorage', 'cpuUsage', 'readIOPS', 'writeIOPS'])

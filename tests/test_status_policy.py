@@ -140,6 +140,41 @@ class StatusPolicyTests(unittest.TestCase):
         self.assertEqual(max(states(rows)), State.CRIT)
         self.assertTrue(any(getattr(r, 'summary', '') == 'failed: Clone failed' for r in rows))
 
+    def test_vm_service_no_longer_shows_agents(self):
+        vm = {'id': 283, 'name': 'SRV933', 'status': 'provisioned', 'powerState': 'on',
+              'guestAgentStatus': 'disconnected', 'agentInstalled': False}
+        rows = list(checks.check_vm({'expect_guest_agent': True}, vm))  # legacy key is ignored
+        self.assertEqual(max(states(rows)), State.OK)
+        self.assertFalse(any('agent' in getattr(r, 'summary', '').lower() for r in rows))
+
+    def test_guest_agents_defaults_warn(self):
+        plugin = checks.check_plugin_morpheus_vm_guest_agents
+        defaults = plugin.check_default_parameters
+        self.assertEqual(plugin.service_name, 'Morpheus Guest Agents')
+        base = {'id': 283, 'name': 'SRV933', 'powerState': 'on'}
+        rows = list(checks.check_guest_agents(defaults, dict(base, guestAgentStatus='connected', agentInstalled=False)))
+        self.assertEqual([r.summary for r in rows], ['QEMU guest agent: connected', 'Morpheus agent: not installed'])
+        self.assertEqual(states(rows), [State.OK, State.WARN])
+        rows = list(checks.check_guest_agents(defaults, dict(base, guestAgentStatus='disconnected', agentInstalled=True, agentVersion='5.2.1')))
+        self.assertEqual([r.summary for r in rows], ['QEMU guest agent: disconnected', 'Morpheus agent: installed (version 5.2.1)'])
+        self.assertEqual(states(rows), [State.WARN, State.OK])
+
+    def test_guest_agents_powered_off_and_overrides(self):
+        vm = {'id': 1, 'name': 'Off', 'powerState': 'off', 'guestAgentStatus': 'disconnected', 'agentInstalled': False}
+        rows = list(checks.check_guest_agents({'guest_agent_not_connected_state': 2, 'morpheus_agent_not_installed_state': 0}, vm))
+        self.assertEqual(states(rows), [State.OK, State.OK])
+        self.assertIn('VM not powered on', rows[0].summary)
+        rows = list(checks.check_guest_agents({'guest_agent_not_connected_state': 2, 'morpheus_agent_not_installed_state': 2},
+                                              dict(vm, powerState='on')))
+        self.assertEqual(states(rows), [State.CRIT, State.CRIT])
+
+    def test_guest_agents_discovery_and_missing_fields(self):
+        self.assertEqual(list(checks.discover_guest_agents({'id': 1, 'name': 'x'})), [])
+        self.assertEqual(len(list(checks.discover_guest_agents({'id': 1, 'name': 'x', 'guestAgentStatus': 'connected'}))), 1)
+        rows = list(checks.check_guest_agents({}, {'id': 1, 'name': 'x', 'powerState': 'on', 'guestAgentStatus': 'connected'}))
+        self.assertEqual(states(rows), [State.OK, State.OK])
+        self.assertEqual(rows[1].summary, 'Morpheus agent: not reported by the API')
+
     def test_known_vm_offline_respects_expected_power(self):
         vm = {'id': 1, 'name': 'ExampleVM', 'status': 'stopped', 'powerState': 'off'}
         self.assertEqual(max(states(list(checks.check_vm({}, vm)))), State.OK)
