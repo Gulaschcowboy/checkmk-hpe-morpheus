@@ -1,6 +1,6 @@
 # Contributing
 
-Please report issues at https://github.com/Gulaschcowboy/checkmk-morpheus/issues with the Checkmk version/edition, Morpheus version, provider type, package version and affected service. Remove customer names, tokens, API keys, passwords and private network identifiers from examples.
+Please report issues at https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/issues with the Checkmk version/edition, Morpheus version, provider type, package version and affected service. Remove customer names, tokens, API keys, passwords and private network identifiers from examples.
 
 Reproduce the problem with a small sanitized fixture and a behavior-focused test. Run:
 

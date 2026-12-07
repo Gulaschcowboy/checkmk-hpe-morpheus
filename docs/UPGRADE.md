@@ -10,7 +10,7 @@ this project.
 ## Install the package
 
 Packages and checksums are published as assets of the GitHub releases:
-https://github.com/Gulaschcowboy/checkmk-morpheus/releases
+https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/releases
 
 Run in a fresh login shell as the site user. Set `morpheus_version` to the
 release to install (release tag without the leading `v`).
@@ -19,8 +19,8 @@ release to install (release tag without the leading `v`).
 bash <<'BASH'
 set -euo pipefail
 cd "$HOME"
-morpheus_version='1.3.0'
-morpheus_download="https://github.com/Gulaschcowboy/checkmk-morpheus/releases/download/v$morpheus_version"
+morpheus_version='1.4.0'
+morpheus_download="https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/releases/download/v$morpheus_version"
 curl --fail --show-error --silent --location \
   "$morpheus_download/morpheus-$morpheus_version.mkp" -o "morpheus-$morpheus_version.mkp"
 curl --fail --show-error --silent --location \
@@ -81,7 +81,7 @@ new package; other extensions and local rolling credentials are not removed.
 ```bash
 bash <<'BASH'
 set -euo pipefail
-morpheus_version='1.3.0'
+morpheus_version='1.4.0'
 mkp list | awk -v v="$morpheus_version" '$1 == "morpheus" && $2 == v && /Enabled \(active on this site\)/ { found=1 } END { exit !found }'
 cmk-validate-plugins
 morpheus_versions=$(mkp list | awk -v v="$morpheus_version" '$1 == "morpheus" && $2 != v {print $2}' | sort -u)

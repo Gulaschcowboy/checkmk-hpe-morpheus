@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (c) 2026 Pawel Wladzinski <pawel.wladzinski@vayana.pl>
-# Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-morpheus)
+# Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-hpe-morpheus)
 """Validate the exact release MKP against its source and version contract."""
 import argparse
 import ast
@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.3.0-b13'
+VERSION = '1.4.0'
 
 
 def main():
@@ -28,7 +28,7 @@ def main():
         assert manifest['author'] == 'Alex Wilms'
         assert manifest['version.min_required'] == '2.4.0'
         assert manifest['version.usable_until'] == '3.1.0'
-        assert manifest['download_url'] == 'https://github.com/Gulaschcowboy/checkmk-morpheus'
+        assert manifest['download_url'] == 'https://github.com/Gulaschcowboy/checkmk-hpe-morpheus'
         listed = manifest['files']['cmk_addons_plugins']
         assert len(listed) == len(set(listed)) == 11
         with tarfile.open(fileobj=io.BytesIO(archive.extractfile('cmk_addons_plugins.tar').read())) as inner:

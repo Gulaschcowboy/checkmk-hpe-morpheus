@@ -1,7 +1,7 @@
 # Releasing
 
 Releases are published as GitHub releases of
-https://github.com/Gulaschcowboy/checkmk-morpheus. The repository itself does not
+https://github.com/Gulaschcowboy/checkmk-hpe-morpheus. The repository itself does not
 contain built packages.
 
 ## Version scheme
@@ -16,7 +16,7 @@ contain built packages.
 
 ```bash
 python3 -m unittest discover -s tests -v
-python3 build.py --download-url https://github.com/Gulaschcowboy/checkmk-morpheus
+python3 build.py --download-url https://github.com/Gulaschcowboy/checkmk-hpe-morpheus
 python3 tests/validate_package.py
 (cd dist && sha256sum morpheus-<version>.mkp > SHA256SUMS.txt)
 ```

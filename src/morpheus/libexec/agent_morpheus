@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (c) 2026 Pawel Wladzinski <pawel.wladzinski@vayana.pl>
-# Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-morpheus)
+# Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-hpe-morpheus)
 """Read-only Morpheus collector. Stdlib only; no upstream config/secrets in output."""
 import argparse
 import hashlib
@@ -26,7 +26,7 @@ from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHand
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from morpheus.lib.oauth import OAuthError, OAuthSession
 
-VERSION = '1.3.0-b13'
+VERSION = '1.4.0'
 BUILD_REVISION = '2026-12-03'
 
 class CollectionError(Exception):

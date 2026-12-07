@@ -2,18 +2,18 @@
 
 HPE Morpheus REST API monitoring, with infrastructure services on an API source host and VM services delivered through Checkmk piggyback. Monitoring requests are read-only; optional OAuth renewal uses the authentication endpoint.
 
-**Version:** 1.3.0 (build 2026-11-30)  
+**Version:** 1.4.0 (build 2026-12-07)  
 **Maintainer:** Alex Wilms  
 **Original author:** Pawel Wladzinski (this is an independently maintained fork, see below)  
 **License:** GPL-2.0-only  
-**Source and issues:** https://github.com/Gulaschcowboy/checkmk-morpheus
+**Source and issues:** https://github.com/Gulaschcowboy/checkmk-hpe-morpheus
 
 ## Fork and credits
 
 This plugin was originally written by Pawel Wladzinski
 (https://github.com/pwladzinski/checkmk-morpheus). This repository is an
-independently maintained fork by Alex Wilms, developed separately since 1.3.0
-(Checkmk 2.5/3.0 support, automatic OAuth renewal and further changes, see
+independently maintained fork by Alex Wilms, developed separately on top of
+upstream 1.3.0; 1.4.0 is its first release (Checkmk 2.5/3.0 support, automatic OAuth renewal and further changes, see
 CHANGELOG). Original copyright notices are retained as required by GPL-2.0.
 
 ## Compatibility
@@ -70,12 +70,12 @@ Volumes are selected from the server inventory. No guest filesystem endpoint is 
 
 ## Install or upgrade
 
-Download `morpheus-<version>.mkp` from the [GitHub releases](https://github.com/Gulaschcowboy/checkmk-morpheus/releases). Put it in the Checkmk site user's home, then run as that site user in a fresh login shell:
+Download `morpheus-<version>.mkp` from the [GitHub releases](https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/releases). Put it in the Checkmk site user's home, then run as that site user in a fresh login shell:
 
 ```bash
-mkp inspect ~/morpheus-1.3.0.mkp
-mkp add ~/morpheus-1.3.0.mkp
-mkp enable morpheus 1.3.0
+mkp inspect ~/morpheus-1.4.0.mkp
+mkp add ~/morpheus-1.4.0.mkp
+mkp enable morpheus 1.4.0
 mkp list
 cmk-validate-plugins
 cmk -O
@@ -180,10 +180,10 @@ The builder uses Python's standard library and produces a reproducible MKP:
 
 ```bash
 python3 -m unittest discover -s tests -v
-python3 build.py --download-url https://github.com/Gulaschcowboy/checkmk-morpheus
+python3 build.py --download-url https://github.com/Gulaschcowboy/checkmk-hpe-morpheus
 ```
 
-Output: `dist/morpheus-1.3.0.mkp`. On a Checkmk 2.4/2.5/3.0 site with its public APIs installed:
+Output: `dist/morpheus-1.4.0.mkp`. On a Checkmk 2.4/2.5/3.0 site with its public APIs installed:
 
 ```bash
 python3 tests/validate_public_api.py

@@ -2,7 +2,7 @@
 
 HPE Morpheus REST API monitoring for Checkmk 2.4, 2.5 and 3.0. Resource collection is read-only; optional OAuth renewal uses the authentication endpoint.
 
-This is an independently maintained fork by Alex Wilms of the plugin originally written by Pawel Wladzinski. Source, documentation and issues: https://github.com/Gulaschcowboy/checkmk-morpheus
+This is an independently maintained fork by Alex Wilms of the plugin originally written by Pawel Wladzinski. Source, documentation and issues: https://github.com/Gulaschcowboy/checkmk-hpe-morpheus
 
 ## Features
 
@@ -17,10 +17,13 @@ This is an independently maintained fork by Alex Wilms of the plugin originally 
 - Readable metric units, primary utilization/capacity graphs and Perf-O-Meters.
 - Optional automatic OAuth token renewal and a dedicated Morpheus Authentication service.
 
-## What's new in 1.3.0 (fork)
+## What's new in 1.4.0
+
+1.4.0 is the first release of this fork. It is based on upstream 1.3.0 (automatic OAuth renewal) and adds:
+
 
 - **Checkmk 3.0 support** (Until Version 3.1.0, exclusive); minimum stays 2.4.0.
-- **Automatic OAuth renewal**: configure a matching access/refresh token pair in the Checkmk Password store and enable renewal in the HPE Morpheus rule. The polling site renews before access expiry and at least daily, stores the rotated pair privately and reports failures in the Morpheus Authentication service with a specific diagnosis (redirect, HTTP 404/5xx, TLS, timeout, connection). The refresh request follows the documented Morpheus form, which fixes HTTP 5xx responses seen on Morpheus 9.1 appliances.
+- **Automatic OAuth renewal** (from upstream 1.3.0, with fixes): configure a matching access/refresh token pair in the Checkmk Password store and enable renewal in the HPE Morpheus rule. The polling site renews before access expiry and at least daily, stores the rotated pair privately and reports failures in the Morpheus Authentication service with a specific diagnosis (redirect, HTTP 404/5xx, TLS, timeout, connection). The refresh request follows the documented Morpheus form, which fixes HTTP 5xx responses seen on Morpheus 9.1 appliances.
 - **Cloud filter for VM piggyback data**: all clouds, only selected clouds, or all except selected clouds (by name or ID). Infrastructure of all clouds stays monitored; useful during migrations where the same VMs exist in two clouds.
 - **More complete VM statistics**: missing CPU, memory and storage samples are looked up in parallel within the collection budget, with rotation so large installations get full coverage over consecutive runs. Values without a Morpheus timestamp are used only as a labelled fallback; they are cached with their collection time so short API gaps no longer cause UNKNOWN states. Cached values age against the normal data age levels; source and age stay visible.
 - **VMware-style output**: all Morpheus services show current values first; the data age (days/hours/minutes) stays in the details while OK and moves into the summary only on WARN/CRIT, together with a short hint on the value source.
@@ -58,6 +61,6 @@ API storage and volumes are not guest filesystem fullness checks; use a guest OS
 **Maintainer:** Alex Wilms  
 **Original author:** Pawel Wladzinski  
 **License:** GPL-2.0-only  
-**Source, documentation and issues:** https://github.com/Gulaschcowboy/checkmk-morpheus
+**Source, documentation and issues:** https://github.com/Gulaschcowboy/checkmk-hpe-morpheus
 
 Independent community integration; not an official HPE or Checkmk product.

@@ -1,6 +1,6 @@
 # Security reports
 
-Report suspected vulnerabilities privately via GitHub: https://github.com/Gulaschcowboy/checkmk-morpheus/security/advisories/new. Do not put credentials or an exploitable issue with sensitive installation details in a public issue. This is a privately maintained project; no response-time or support SLA is promised.
+Report suspected vulnerabilities privately via GitHub: https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/security/advisories/new. Do not put credentials or an exploitable issue with sensitive installation details in a public issue. This is a privately maintained project; no response-time or support SLA is promised.
 
 Provide package, Checkmk and Morpheus versions, a minimal sanitized reproduction, expected impact and any suggested mitigation. Never send a live token; revoke credentials if they were exposed.
 

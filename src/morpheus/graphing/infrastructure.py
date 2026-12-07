@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (c) 2026 Pawel Wladzinski <pawel.wladzinski@vayana.pl>
-# Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-morpheus)
+# Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-hpe-morpheus)
 from cmk.graphing.v1 import Title
 from cmk.graphing.v1.metrics import Metric, Unit, IECNotation, DecimalNotation, TimeNotation, Color, Product, Constant, Fraction, WarningOf, CriticalOf
 from cmk.graphing.v1.graphs import Graph, MinimalRange

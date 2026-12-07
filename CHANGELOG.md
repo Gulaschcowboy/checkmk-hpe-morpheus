@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-12-07
+
+First release of the independently maintained fork, published as a GitHub release (https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/releases). It contains upstream 1.3.0 (automatic OAuth renewal) and all fork changes of 1.2.1-b1 to 1.3.0-b13 listed below; the version 1.4.0 distinguishes it from the upstream 1.3.0 package. No functional change compared to 1.3.0-b13.
+
+Upgrade notes (from upstream 1.x):
+- Checkmk 3.0 is supported (Until Version `3.1.0`, exclusive); minimum stays `2.4.0`.
+- The *Piggyback host prefix* option is removed; with name/hostname mode and a former non-empty prefix, add a *Hostname translation for piggybacked hosts* rule to keep the old host names (see 1.2.1-b2).
+- Snapshot age uses the built-in rule *Virtual machine snapshots*; rules of the fork rule *Morpheus VM snapshot age* (1.3.0-b6 and older betas) no longer take effect (see 1.3.0-b7).
+- Run a service discovery on the source host and the VM hosts to add the new service *Morpheus Guest Agents*; missing guest/Morpheus agents are WARN by default.
+- Health alarm and license collection are enabled by default.
 
 - Repository: remove upstream leftovers (bundled 1.0.4 sources, `package/` with the upstream 1.1.0–1.3.0 MKPs, per-version release notes, upgrade, validation, revision and publishing documents, `TEST_RESULTS.txt`). Packages are now published as GitHub release assets; see `docs/RELEASING.md`.
 - Docs: version-independent `docs/UPGRADE.md` (download from GitHub releases); README compatibility table updated to Checkmk 2.4–3.0 (Until Version `3.1.0`); security reports and issues point to this repository.
