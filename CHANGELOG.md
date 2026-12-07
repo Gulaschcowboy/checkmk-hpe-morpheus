@@ -2,7 +2,7 @@
 
 ## 1.4.0 — 2026-12-07
 
-First release of the independently maintained fork, published as a GitHub release (https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/releases). It contains upstream 1.3.0 (automatic OAuth renewal) and all fork changes of 1.2.1-b1 to 1.3.0-b13 listed below; the version 1.4.0 distinguishes it from the upstream 1.3.0 package. No functional change compared to 1.3.0-b13.
+First release of the independently maintained fork, published as a GitHub release (https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/releases). It contains upstream 1.3.0 (automatic OAuth renewal) and all fork changes of 1.2.1-b1 to 1.3.0-b13 listed below; the version 1.4.0 distinguishes it from the upstream 1.3.0 package. Compared to 1.3.0-b13 the only functional change is the vCPU count in *Morpheus VM CPU* (see below; tested as 1.4.0-b1).
 
 Upgrade notes (from upstream 1.x):
 - Checkmk 3.0 is supported (Until Version `3.1.0`, exclusive); minimum stays `2.4.0`.
@@ -11,6 +11,7 @@ Upgrade notes (from upstream 1.x):
 - Run a service discovery on the source host and the VM hosts to add the new service *Morpheus Guest Agents*; missing guest/Morpheus agents are WARN by default.
 - Health alarm and license collection are enabled by default.
 
+- Morpheus VM CPU: the summary now also shows the configured number of virtual CPUs (`maxCores` from the Morpheus API, already collected by the special agent), like the VMware check *ESX CPU* (e.g. "Usage: 12.50%, 4 virtual CPUs"). It is display only: no new metric, no levels, no rule or discovery change. If the API does not report a valid count, the part is omitted.
 - Repository: remove upstream leftovers (bundled 1.0.4 sources, `package/` with the upstream 1.1.0–1.3.0 MKPs, per-version release notes, upgrade, validation, revision and publishing documents, `TEST_RESULTS.txt`). Packages are now published as GitHub release assets; see `docs/RELEASING.md`.
 - Docs: version-independent `docs/UPGRADE.md` (download from GitHub releases); README compatibility table updated to Checkmk 2.4–3.0 (Until Version `3.1.0`); security reports and issues point to this repository.
 

@@ -364,6 +364,10 @@ def vm_metric_values(item, params, section, stats):
         # Preserve provider-reported CPU; some sources aggregate across cores.
         # Do not silently divide only values above 100 or clamp the reading.
         yield from percent(stats.get('cpuUsage'), 'morpheus_vm_cpu_percent', 'Usage', warn, crit, upper=None)
+        # Configured vCPU count, shown like the VMware check ("N virtual CPUs"); omitted if not reported.
+        cores = section.get('maxCores')
+        if number(cores) and cores >= 1 and cores == int(cores):
+            yield Result(state=State.OK, summary=f"{int(cores)} virtual CPU{'s' if cores != 1 else ''}")
         yield Result(state=State.OK, notice='CPU usage as reported by the Morpheus API')
         if number(stats.get('cpuUsage')) and stats['cpuUsage'] > 100:
             yield Result(state=State.OK, notice='API CPU scale exceeds 100%; value is not normalized by vCPU count')

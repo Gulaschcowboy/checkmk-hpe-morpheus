@@ -212,6 +212,21 @@ class Tests(unittest.TestCase):
         self.assertFalse(any(getattr(r, 'state', None) == State.UNKNOWN for r in rows))
         self.assertTrue(any(getattr(r, 'state', None) == State.CRIT for r in rows))
 
+    def test_cpu_shows_virtual_cpu_count(self):
+        vm = self.fresh_vm(); vm['stats']['cpuUsage'] = 12.5
+        for cores, text in ((4, '4 virtual CPUs'), (1, '1 virtual CPU'), (8.0, '8 virtual CPUs')):
+            vm['maxCores'] = cores
+            summaries = [r.summary for r in checks.check_vm_metrics('CPU', {}, vm) if hasattr(r, 'summary')]
+            self.assertIn(text, summaries)
+        for cores in (None, 0, -2, 2.5, True, 'x', float('nan')):
+            vm['maxCores'] = cores
+            rows = list(checks.check_vm_metrics('CPU', {}, vm))
+            self.assertFalse(any('virtual CPU' in getattr(r, 'summary', '') for r in rows))
+            self.assertTrue(all(r.state == State.OK for r in rows if hasattr(r, 'state')))
+        vm.pop('maxCores')
+        rows = list(checks.check_vm_metrics('CPU', {}, vm))
+        self.assertTrue(all(r.state == State.OK for r in rows if hasattr(r, 'state')))
+
     def test_cpu_levels_use_api_scale(self):
         vm = self.fresh_vm(); vm['stats']['cpuUsage'] = 108.37
         rows = list(checks.check_vm_metrics('CPU', {'warn': 180, 'crit': 190}, vm))

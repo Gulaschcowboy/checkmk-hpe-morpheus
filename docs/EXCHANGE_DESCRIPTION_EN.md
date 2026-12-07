@@ -29,6 +29,7 @@ This is an independently maintained fork by Alex Wilms of the plugin originally 
 - **VMware-style output**: all Morpheus services show current values first; the data age (days/hours/minutes) stays in the details while OK and moves into the summary only on WARN/CRIT, together with a short hint on the value source.
 - **VM status messages**: a Morpheus status message on an otherwise healthy VM (e.g. "Host Unable to reach Appliance Url") is shown separately and is WARN by default; the state is configurable in the rule *Morpheus VM*.
 - **Guest agents**: one service *Morpheus Guest Agents* per VM checks the QEMU guest agent (connected while powered on) and the Morpheus agent (installed, with version). Both are WARN by default if missing and configurable in the rule *Morpheus guest agents*.
+- **VM CPU**: the summary shows the configured number of virtual CPUs next to the usage, like the VMware check.
 - **Snapshot status**: snapshots reported as `complete` are OK.
 - **VM storage**: when the guest-reported usage (all guest filesystems) exceeds the Morpheus-managed capacity, the service shows both values with a hint instead of an implausible percentage. A new storage utilization metric drives the perfometer.
 - **Faster snapshot collection**: per-VM snapshot requests run in parallel within the collection budget.
