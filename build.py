@@ -13,7 +13,7 @@ import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
 OUT = ROOT / 'dist'
-VERSION = '1.4.0-b1'
+VERSION = '1.4.0'
 
 def add(tar, name, content, mode=0o644):
     entry = tarfile.TarInfo(name)
