@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Repository: remove upstream leftovers (bundled 1.0.4 sources, `package/` with the upstream 1.1.0–1.3.0 MKPs, per-version release notes, upgrade, validation, revision and publishing documents, `TEST_RESULTS.txt`). Packages are now published as GitHub release assets; see `docs/RELEASING.md`.
+- Docs: version-independent `docs/UPGRADE.md` (download from GitHub releases); README compatibility table updated to Checkmk 2.4–3.0 (Until Version `3.1.0`); security reports and issues point to this repository.
+
 ## 1.3.0-b13 — 2026-12-04 (fork Gulaschcowboy/checkmk-morpheus)
 
 - Morpheus VM Memory: when the API reports that the Morpheus agent is not installed (`agentInstalled` false), the memory values are still shown (with metrics) but no longer evaluated: the service stays OK and the summary says "unverified: Morpheus agent not installed, not evaluated". Without the agent Morpheus reports memory from the hypervisor view, which does not reflect guest usage (in the field near 0 GiB for running guests). This also applies to exactly 0 used memory, which previously caused UNKNOWN. The missing agent itself is reported by the service *Morpheus Guest Agents*. VMs with the Morpheus agent keep the configured levels; if the API does not report `agentInstalled`, the previous behavior (UNKNOWN for zero memory without agent heartbeat) is unchanged.

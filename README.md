@@ -20,13 +20,13 @@ CHANGELOG). Original copyright notices are retained as required by GPL-2.0.
 
 | Component | Supported scope and validation |
 | --- | --- |
-| Checkmk | 2.4 and 2.5; manifest minimum `2.4.0`, Until Version `2.5.0p99` |
-| Version boundary | Checkmk treats Until Version as exclusive: `2.4.0 <= version < 2.5.0p99` |
-| Public plugin APIs exercised | Official Checkmk `2.4.0p26` and `2.5.0p19` source snapshots |
+| Checkmk | 2.4, 2.5 and 3.0; manifest minimum `2.4.0`, Until Version `3.1.0` |
+| Version boundary | Checkmk treats Until Version as exclusive: `2.4.0 <= version < 3.1.0` |
+| Public plugin APIs exercised | `tests/validate_public_api.py` on Checkmk 2.5 and 3.0 test sites |
 | Morpheus | API 9.1; deployment evidence from 9.1.0.1 with HVM |
 | Other providers | Field availability and units depend on the provider; VMware inventory has sample-data coverage |
 
-Release 1.3.0 adds optional automatic OAuth renewal and a **Morpheus Authentication** service. Existing static-token rules continue to work. Credentials rotate locally on the polling site; no OAuth-client administration permission or license feature is required by this implementation. See [authentication](docs/AUTHENTICATION.md), [validation](docs/VALIDATION_1.3.0.md) and the [upgrade guide](docs/UPGRADE_1.3.0.md). Operational states, license limits, service identities and resource thresholds retain the 1.2.0 policy described in [status policy](docs/STATUS_POLICY.md).
+Release 1.3.0 adds optional automatic OAuth renewal and a **Morpheus Authentication** service. Existing static-token rules continue to work. Credentials rotate locally on the polling site; no OAuth-client administration permission or license feature is required by this implementation. See [authentication](docs/AUTHENTICATION.md) and the [upgrade guide](docs/UPGRADE.md). Operational states, license limits, service identities and resource thresholds retain the 1.2.0 policy described in [status policy](docs/STATUS_POLICY.md).
 
 This is an independent community integration maintained by the author. It is not an official HPE or Checkmk product.
 
@@ -70,7 +70,7 @@ Volumes are selected from the server inventory. No guest filesystem endpoint is 
 
 ## Install or upgrade
 
-Download `morpheus-1.3.0.mkp` from the project package directory, release assets or Checkmk Exchange when published. Put it in the Checkmk site user's home, then run as that site user in a fresh login shell:
+Download `morpheus-<version>.mkp` from the [GitHub releases](https://github.com/Gulaschcowboy/checkmk-morpheus/releases). Put it in the Checkmk site user's home, then run as that site user in a fresh login shell:
 
 ```bash
 mkp inspect ~/morpheus-1.3.0.mkp
@@ -85,7 +85,7 @@ The final command regenerates and reloads a CMC core configuration. For centrall
 
 For distributed monitoring, install the same package version on the central site that provides configuration/graphs and the remote sites that collect or check Morpheus data. If **Replicate extensions** is disabled, install it on each relevant site manually. A central 2.4 site and remote 2.5 site can load this same MKP; Checkmk's own distributed-version compatibility rules still apply.
 
-Follow [UPGRADE_1.3.0.md](docs/UPGRADE_1.3.0.md) for configuration, verification and rollback. The collector reports build revision `2026-11-30` in Morpheus API Details.
+Follow [UPGRADE.md](docs/UPGRADE.md) for checksum verification, configuration, verification and rollback. The collector reports build revision `2026-11-30` in Morpheus API Details.
 
 ## Configure the API source host
 
@@ -183,13 +183,13 @@ python3 -m unittest discover -s tests -v
 python3 build.py --download-url https://github.com/Gulaschcowboy/checkmk-morpheus
 ```
 
-Output: `dist/morpheus-1.3.0.mkp`. On a Checkmk 2.4/2.5 site with its public APIs installed:
+Output: `dist/morpheus-1.3.0.mkp`. On a Checkmk 2.4/2.5/3.0 site with its public APIs installed:
 
 ```bash
 python3 tests/validate_public_api.py
 ```
 
-Function-level tests use small result-object shims; the second script uses real public API classes. [VALIDATION_1.3.0.md](docs/VALIDATION_1.3.0.md) records exact snapshots and results. HTTPS tests use a local synthetic OAuth provider. Live Morpheus renewal, the monitoring core and GUI rendering require target-site verification.
+Function-level tests use small result-object shims; the second script uses real public API classes. HTTPS tests use a local synthetic OAuth provider. Live Morpheus renewal, the monitoring core and GUI rendering require target-site verification.
 
 ## Support and publication
 
