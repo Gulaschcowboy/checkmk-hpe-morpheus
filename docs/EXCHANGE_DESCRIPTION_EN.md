@@ -50,8 +50,6 @@ TLS verification is enabled by default. Optional collections must be enabled exp
 - VM CPU keeps the provider scale and can exceed 100%.
 - Maintenance states are WARN, explicit failures CRIT, missing API data UNKNOWN.
 
-Tested on Checkmk 2.5 and 3.0 with Morpheus API 9.1 (HVM). Uses only public Checkmk plugin APIs.
-
 **Maintainer:** Alex Wilms  
 **Original author:** Pawel Wladzinski  
 **License:** GPL-2.0-only
