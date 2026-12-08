@@ -75,10 +75,9 @@ parameters = {
 commands = list(module.special_agent_morpheus(parameters, HostConfig(name='morpheus-api')))
 assert len(commands) == 1 and isinstance(commands[0], SpecialAgentCommand)
 arguments = commands[0].command_arguments
-if module._SAFE_REFERENCES:
-    assert arguments[arguments.index('--token-id') + 1] == Secret(1)
-else:
-    assert arguments[arguments.index('--token') + 1] == Secret(1).unsafe()
+assert arguments[arguments.index('--token-id') + 1] == Secret(1)
+assert '--token' not in arguments
+assert not [a for a in arguments if isinstance(a, str) and a == Secret(1).unsafe()]
 for option in ('--collect-snapshots', '--collect-volumes', '--collect-virtual-switches',
                '--collect-alarms', '--collect-license', '--insecure'):
     assert option in arguments
@@ -103,10 +102,8 @@ oauth_parameters = dict(parameters, oauth_refresh={
     'refresh_token': Secret(2), 'client_id': 'morph-api', 'client_secret': Secret(3)})
 arguments = list(module.special_agent_morpheus(oauth_parameters, HostConfig(name='morpheus-api')))[0].command_arguments
 for option, secret in (('--refresh-token', Secret(2)), ('--client-secret', Secret(3))):
-    if module._SAFE_REFERENCES:
-        assert arguments[arguments.index(option + '-id') + 1] == secret
-    else:
-        assert arguments[arguments.index(option) + 1] == secret.unsafe()
+    assert arguments[arguments.index(option + '-id') + 1] == secret
+    assert option not in arguments
 assert arguments[arguments.index('--client-id') + 1] == 'morph-api'
 assert len(list(m.discover_auth({'mode': 'oauth_refresh'}))) == 1
 assert not list(m.discover_auth({'mode': 'static'}))
@@ -115,20 +112,22 @@ for status, expected in (('ok', 0), ('warning', 1), ('critical', 2)):
             'expires_at': datetime.now(timezone.utc).timestamp() + 3600,
             'rotation': 'rotated'}
     assert max(r.state.value for r in m.check_auth(auth) if isinstance(r, Result)) == expected
-print('Public OAuth API: optional form, safe 2.5 references / compatible 2.4 arguments, authentication discovery and states passed')
-if module._SAFE_REFERENCES:
-    # Generate an encrypted fixture with the real 2.5 public API, then exercise
-    # the collector's actual reference resolver without printing any secret.
-    import os
-    import tempfile
-    import types
-    from unittest.mock import patch
+print('Public OAuth API: optional form, password-store references only (no plaintext arguments), authentication discovery and states passed')
+import os
+import tempfile
+import importlib.machinery
+from unittest.mock import patch
+loader = importlib.machinery.SourceFileLoader('public_oauth_collector', str(ROOT / 'src/morpheus/libexec/agent_morpheus'))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+collector = importlib.util.module_from_spec(spec)
+loader.exec_module(collector)
+try:
     from cmk.password_store.v1_unstable import PasswordStore, Secret as StoreSecret
-    import importlib.machinery
-    loader = importlib.machinery.SourceFileLoader('public_oauth_collector', str(ROOT / 'src/morpheus/libexec/agent_morpheus'))
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    collector = importlib.util.module_from_spec(spec)
-    loader.exec_module(collector)
+except ImportError:
+    PasswordStore = None
+if PasswordStore is not None:
+    # Generate an encrypted fixture with the real 2.5+ public API, then exercise
+    # the collector's actual reference resolver without printing any secret.
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         key = os.urandom(32)
@@ -142,7 +141,13 @@ if module._SAFE_REFERENCES:
             assert collector.read_secret(types.SimpleNamespace(refresh_token_id='example-refresh:' + str(store)), 'refresh_token') == 'example-refresh-value'
     print('Public Checkmk 2.5 password-store API: encrypted access/refresh references resolved successfully')
 else:
-    print('Public Checkmk 2.4 password transport: documented Secret.unsafe arguments retained')
+    # Checkmk 2.4: same encrypted file format via cmk.utils.password_store.
+    from cmk.utils import password_store
+    with tempfile.TemporaryDirectory() as temporary:
+        store = Path(temporary) / 'passwords'
+        password_store.save({'example-access': 'example-access-value'}, store)
+        assert collector.read_secret(types.SimpleNamespace(token_id='example-access:' + str(store)), 'token') == 'example-access-value'
+    print('Checkmk 2.4 password store: encrypted access reference resolved successfully')
 
 # Infrastructure checks use the same runtime classes and current timestamps.
 infra = load('infrastructure', ROOT / 'src/morpheus/agent_based/infrastructure.py')

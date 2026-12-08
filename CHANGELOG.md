@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1 — 2026-12-08
+
+- Security: on Checkmk 2.4 the API token, OAuth refresh token and client secret were passed to the special agent as plaintext command-line arguments (readable by local users via `ps` or `/proc/<pid>/cmdline`). They are now passed as password-store references on all supported versions (2.4, 2.5, 3.0); the agent resolves them at runtime (2.5+ public password-store API, 2.4 `cmk.utils.password_store`). The ineffective `setproctitle` mitigation is removed. No rule change needed; the next check run uses the new transport.
+
 ## 1.4.0 — 2026-12-07
 
 First release of the independently maintained fork, published as a GitHub release (https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/releases). It contains upstream 1.3.0 (automatic OAuth renewal) and all fork changes of 1.2.1-b1 to 1.3.0-b13 listed below; the version 1.4.0 distinguishes it from the upstream 1.3.0 package. Compared to 1.3.0-b13 the only functional change is the vCPU count in *Morpheus VM CPU* (see below; tested as 1.4.0-b1).

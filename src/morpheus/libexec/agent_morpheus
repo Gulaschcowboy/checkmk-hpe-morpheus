@@ -26,7 +26,7 @@ from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHand
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from morpheus.lib.oauth import OAuthError, OAuthSession
 
-VERSION = '1.4.0'
+VERSION = '1.4.1'
 BUILD_REVISION = '2026-12-03'
 
 class CollectionError(Exception):
@@ -858,12 +858,29 @@ def render(data, duration):
         out += '<<<<>>>>\n'
     return out
 
+def lookup_password_store(reference):
+    """Resolve a Checkmk password-store reference "<id>:<file>" to the secret.
+
+    The core passes Secret objects of the server side call as such a reference
+    on all supported versions, so no credential appears on the command line.
+    2.5+ resolves it through the public API, 2.4 through cmk.utils.password_store.
+    """
+    for module in ('cmk.password_store.v1', 'cmk.password_store.v1_unstable'):
+        try:
+            return __import__(module, fromlist=['dereference_secret']).dereference_secret(reference).reveal()
+        except (ImportError, AttributeError):
+            continue
+    from pathlib import Path
+    from cmk.utils import password_store  # Checkmk 2.4
+    password_id, _, store_file = reference.partition(':')
+    return password_store.lookup(Path(store_file), password_id)
+
+
 def read_secret(args, name):
     reference = getattr(args, name + '_id', None)
     if reference is not None:
         try:
-            from cmk.password_store.v1_unstable import dereference_secret
-            return dereference_secret(reference).reveal()
+            return lookup_password_store(reference)
         except Exception:
             raise CollectionError('Cannot resolve the Checkmk password-store reference; check the site login environment') from None
     if (filename := getattr(args, name + '_file', None)) is not None:
@@ -882,17 +899,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', required=True)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument('--token')
+    visible = 'visible in the process list; prefer %s-id or %s-file'
+    group.add_argument('--token', help=visible % ('--token', '--token'))
     group.add_argument('--token-file')
-    group.add_argument('--token-id')
+    group.add_argument('--token-id', help='Checkmk password-store reference <id>:<file>')
     group = parser.add_mutually_exclusive_group()
-    group.add_argument('--refresh-token')
+    group.add_argument('--refresh-token', help=visible % ('--refresh-token', '--refresh-token'))
     group.add_argument('--refresh-token-file')
-    group.add_argument('--refresh-token-id')
+    group.add_argument('--refresh-token-id', help='Checkmk password-store reference <id>:<file>')
     group = parser.add_mutually_exclusive_group()
-    group.add_argument('--client-secret')
+    group.add_argument('--client-secret', help=visible % ('--client-secret', '--client-secret'))
     group.add_argument('--client-secret-file')
-    group.add_argument('--client-secret-id')
+    group.add_argument('--client-secret-id', help='Checkmk password-store reference <id>:<file>')
     parser.add_argument('--client-id', default='morph-api')
     parser.add_argument('--oauth-state-dir')
     parser.add_argument('--insecure', action='store_true')
@@ -915,12 +933,6 @@ def main():
     try:
         if args.timeout < 1:
             raise CollectionError('Timeout must be positive')
-        # Where installed, suppress credentials from the process title early.
-        try:
-            import setproctitle
-            setproctitle.setproctitle('agent_morpheus')
-        except ImportError:
-            pass
         token = read_secret(args, 'token')
         refresh_token = read_secret(args, 'refresh_token')
         client_secret = read_secret(args, 'client_secret')

@@ -3,18 +3,12 @@
 # Copyright (c) 2026 Alex Wilms (fork, modified; https://github.com/Gulaschcowboy/checkmk-hpe-morpheus)
 from cmk.server_side_calls.v1 import SpecialAgentConfig, SpecialAgentCommand, noop_parser
 
-try:
-    from cmk.password_store.v1_unstable import dereference_secret as _dereference_secret
-except ImportError:
-    _SAFE_REFERENCES = False
-else:
-    _SAFE_REFERENCES = True
-
 
 def secret_argument(name, value):
-    # 2.5 has the public password-store API. Keep the documented 2.4 transport
-    # on 2.4 sites; a distributed remote uses its own installed runtime.
-    return [name + '-id', value] if _SAFE_REFERENCES else [name, value.unsafe()]
+    # Pass the Secret object itself, never value.unsafe(): the core replaces it
+    # with a password-store reference "<id>:<file>" (2.4 and later), which the
+    # agent resolves at runtime. No credential appears in ps or /proc/<pid>/cmdline.
+    return [name + '-id', value]
 
 
 def commands(params, host_config):

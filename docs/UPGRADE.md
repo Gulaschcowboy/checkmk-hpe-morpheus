@@ -19,7 +19,7 @@ release to install (release tag without the leading `v`).
 bash <<'BASH'
 set -euo pipefail
 cd "$HOME"
-morpheus_version='1.4.0'
+morpheus_version='1.4.1'
 morpheus_download="https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/releases/download/v$morpheus_version"
 curl --fail --show-error --silent --location \
   "$morpheus_download/morpheus-$morpheus_version.mkp" -o "morpheus-$morpheus_version.mkp"
@@ -81,7 +81,7 @@ new package; other extensions and local rolling credentials are not removed.
 ```bash
 bash <<'BASH'
 set -euo pipefail
-morpheus_version='1.4.0'
+morpheus_version='1.4.1'
 mkp list | awk -v v="$morpheus_version" '$1 == "morpheus" && $2 == v && /Enabled \(active on this site\)/ { found=1 } END { exit !found }'
 cmk-validate-plugins
 morpheus_versions=$(mkp list | awk -v v="$morpheus_version" '$1 == "morpheus" && $2 != v {print $2}' | sort -u)

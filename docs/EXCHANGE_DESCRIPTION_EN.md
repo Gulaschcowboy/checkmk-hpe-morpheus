@@ -14,6 +14,10 @@ Independently maintained fork by Alex Wilms of the plugin originally written by 
 - **Automatic OAuth token renewal** with a dedicated *Morpheus Authentication* service.
 - VMware-style output, metrics, graphs and Perf-O-Meters.
 
+## What's new in 1.4.1
+
+- Security fix: on Checkmk 2.4, API token and OAuth secrets were visible in the process list of the special agent. They are now passed as password store references on all supported versions. No rule changes needed.
+
 ## What's new in 1.4.0
 
 First release of this fork, based on upstream 1.3.0:

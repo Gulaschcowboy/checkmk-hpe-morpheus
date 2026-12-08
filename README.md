@@ -2,7 +2,7 @@
 
 HPE Morpheus REST API monitoring, with infrastructure services on an API source host and VM services delivered through Checkmk piggyback. Monitoring requests are read-only; optional OAuth renewal uses the authentication endpoint.
 
-**Version:** 1.4.0 (build 2026-12-07)  
+**Version:** 1.4.1 (build 2026-12-08)  
 **Maintainer:** Alex Wilms  
 **Original author:** Pawel Wladzinski (this is an independently maintained fork, see below)  
 **License:** GPL-2.0-only  
@@ -73,9 +73,9 @@ Volumes are selected from the server inventory. No guest filesystem endpoint is 
 Download `morpheus-<version>.mkp` from the [GitHub releases](https://github.com/Gulaschcowboy/checkmk-hpe-morpheus/releases). Put it in the Checkmk site user's home, then run as that site user in a fresh login shell:
 
 ```bash
-mkp inspect ~/morpheus-1.4.0.mkp
-mkp add ~/morpheus-1.4.0.mkp
-mkp enable morpheus 1.4.0
+mkp inspect ~/morpheus-1.4.1.mkp
+mkp add ~/morpheus-1.4.1.mkp
+mkp enable morpheus 1.4.1
 mkp list
 cmk-validate-plugins
 cmk -O
@@ -172,7 +172,7 @@ Resource collection uses GET requests; optional OAuth renewal uses POST `/oauth/
 
 Persistent metric/hardware caches are scoped by site, appliance URL and token identity under `$OMD_ROOT/var/check_mk/morpheus_vm_stats/` and `morpheus_hardware/`. Identity directories use mode 0700; files use 0600. Without `OMD_ROOT`, persistent caches are disabled. Removed-object cache files are not garbage-collected automatically and never create active inventory.
 
-Bootstrap credentials use Checkmk's Password store. Checkmk 2.5 passes references through its public password-store API; 2.4 retains the documented plain argument transport. Optional `setproctitle` reduces process-title exposure after startup on that older transport. The rolling pair is stored under `$OMD_ROOT/var/check_mk/morpheus_oauth/` in plaintext private files (0600) within a private directory (0700). Files are owned by the site user and protected by a process lock, atomic replacement and a recovery journal. They are not written back to the central Password store. Protect and back up this directory as credentials. See [SECURITY.md](SECURITY.md) and [AUTHENTICATION.md](docs/AUTHENTICATION.md).
+Bootstrap credentials use Checkmk's Password store. The special agent receives only password-store references on its command line (Checkmk 2.4, 2.5 and 3.0), never the secrets themselves; it resolves them at runtime. The rolling pair is stored under `$OMD_ROOT/var/check_mk/morpheus_oauth/` in plaintext private files (0600) within a private directory (0700). Files are owned by the site user and protected by a process lock, atomic replacement and a recovery journal. They are not written back to the central Password store. Protect and back up this directory as credentials. See [SECURITY.md](SECURITY.md) and [AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
 ## Build and validation
 
@@ -183,7 +183,7 @@ python3 -m unittest discover -s tests -v
 python3 build.py --download-url https://github.com/Gulaschcowboy/checkmk-hpe-morpheus
 ```
 
-Output: `dist/morpheus-1.4.0.mkp`. On a Checkmk 2.4/2.5/3.0 site with its public APIs installed:
+Output: `dist/morpheus-1.4.1.mkp`. On a Checkmk 2.4/2.5/3.0 site with its public APIs installed:
 
 ```bash
 python3 tests/validate_public_api.py
